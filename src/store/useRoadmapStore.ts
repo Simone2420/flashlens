@@ -20,8 +20,9 @@ interface RoadmapState {
   isNodeCompleted: (nodeId: string) => boolean;
   getVisibleSublessons: (nodeId: string, pace: LearningPace) => Sublesson[];
   completeSublesson: (nodeId: string, sublessonId: string, score: number) => { xpEarned: number; nodeCompleted: boolean };
+  passNodeTestOut: (nodeId: string, unlockedIds?: string[]) => void;
   recalculatePaceTransition: (newPace: LearningPace) => void;
-  applyDiagnosticLevel: (level: CEFRLevel) => void;
+  applyDiagnosticLevel: (level: CEFRLevel, unlockedFromApi?: string[]) => void;
   resetRoadmapProgress: () => void;
 }
 
@@ -159,6 +160,37 @@ export const useRoadmapStore = create<RoadmapState>()(
         return { xpEarned, nodeCompleted };
       },
 
+      passNodeTestOut: (nodeId: string, unlockedIds: string[] = []) => {
+        const updatedNodes = get().nodes.map(node => {
+          if (node.id === nodeId) {
+            return {
+              ...node,
+              status: 'COMPLETED' as const,
+              starsEarned: 3,
+              completionSource: 'TEST_OUT',
+              completedSublessons: node.totalSublessons,
+            };
+          }
+          return node;
+        });
+
+        const completedIds = new Set(updatedNodes.filter(n => n.status === 'COMPLETED').map(n => n.id));
+        const finalNodes = updatedNodes.map(node => {
+          if (node.status === 'LOCKED') {
+            const unlockedDirectly = unlockedIds.includes(node.id);
+            const prereqsMet = node.prerequisites.every(pid => completedIds.has(pid));
+            if (unlockedDirectly || prereqsMet) {
+              return { ...node, status: 'ACTIVE' as const };
+            }
+          }
+          return node;
+        });
+
+        set({ nodes: finalNodes });
+        get().fetchTreeFromApi().catch(() => {});
+        useUserStore.getState().syncWithBackend().catch(() => {});
+      },
+
       recalculatePaceTransition: (newPace: LearningPace) => {
         const { nodes } = get();
         const updatedNodes = [...nodes];
@@ -193,49 +225,56 @@ export const useRoadmapStore = create<RoadmapState>()(
         set({ nodes: updatedNodes });
       },
 
-      applyDiagnosticLevel: (level: CEFRLevel) => {
+      applyDiagnosticLevel: (level: CEFRLevel, unlockedFromApi: string[] = []) => {
         const { nodes } = get();
+        const skippedSet = new Set(unlockedFromApi);
         const updatedNodes = nodes.map(node => {
-          if (level === 'A2') {
-            // Si el nivel diagnosticado es A2, los nodos de A1 se consideran dominados
-            if (node.cefrLevel === 'A1') {
-              const completedSubs = (node.sublessons || []).map(s => ({
-                ...s,
-                isCompleted: true,
-                score: 100,
-              }));
-              return {
-                ...node,
-                status: 'COMPLETED' as const,
-                starsEarned: 3,
-                completedSublessons: node.totalSublessons,
-                sublessons: completedSubs,
-              };
-            }
-            // Los 3 primeros nodos paralelos de A2 se activan simultáneamente
-            if (
-              node.id === 'a2_node_11' ||
-              node.id === 'a2_node_13' ||
-              node.id === 'a2_node_16'
-            ) {
-              return {
-                ...node,
-                status: 'ACTIVE' as const,
-              };
-            }
+          const isSkipped =
+            skippedSet.has(node.id) || (level === 'A2' && node.cefrLevel === 'A1');
+          if (isSkipped) {
+            const completedSubs = (node.sublessons || []).map(s => ({
+              ...s,
+              isCompleted: true,
+              score: 100,
+            }));
+            return {
+              ...node,
+              status: 'COMPLETED' as const,
+              starsEarned: 3,
+              completionSource: 'DIAGNOSTIC_SKIP',
+              completedSublessons: node.totalSublessons,
+              sublessons: completedSubs,
+            };
           }
-          // Si el nivel diagnosticado es A1, NUNCA se revierte ningún progreso previo
+          if (
+            level === 'A2' &&
+            (node.id === 'a2_node_11' || node.id === 'a2_node_13' || node.id === 'a2_node_16')
+          ) {
+            return {
+              ...node,
+              status: 'ACTIVE' as const,
+            };
+          }
+          return node;
+        });
+
+        const completedIds = new Set(updatedNodes.filter(n => n.status === 'COMPLETED').map(n => n.id));
+        const resolvedNodes = updatedNodes.map(node => {
+          if (node.status === 'LOCKED' && node.prerequisites.every(pid => completedIds.has(pid))) {
+            return { ...node, status: 'ACTIVE' as const };
+          }
           return node;
         });
 
         const suggestedNodeId = level === 'A2'
           ? 'a2_node_11'
-          : (updatedNodes.find(n => n.status === 'ACTIVE')?.id || 'a1_node_1');
+          : (resolvedNodes.find(n => n.status === 'ACTIVE')?.id || 'a1_node_1');
 
         set({
-          nodes: updatedNodes,
+          nodes: resolvedNodes,
           selectedNodeId: suggestedNodeId,
         });
+        get().fetchTreeFromApi().catch(() => {});
       },
 
       resetRoadmapProgress: () => {

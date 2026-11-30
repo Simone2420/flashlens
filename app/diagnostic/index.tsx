@@ -21,12 +21,15 @@ import { MOCK_DIAGNOSTIC_QUESTIONS } from '../../src/data/mockData';
 import { DiagnosticQuestion } from '../../src/types';
 import { evaluateLanguageInput } from '../../src/services/languageEvaluation';
 import { diagnosticApiService } from '../../src/services/api';
+import { useUserStore } from '../../src/store/useUserStore';
+import { useRoadmapStore } from '../../src/store/useRoadmapStore';
 
 // Componentes interactivos especializados por tipo de pregunta
 import { MatchPairsQuestion } from '../../src/components/roadmap/questions/MatchPairsQuestion';
 import { FillInBlankQuestion } from '../../src/components/roadmap/questions/FillInBlankQuestion';
 import { MultipleChoiceIcfesQuestion } from '../../src/components/roadmap/questions/MultipleChoiceIcfesQuestion';
 import { SentenceWritingQuestion } from '../../src/components/roadmap/questions/SentenceWritingQuestion';
+import { WordBankQuestion } from '../../src/components/roadmap/questions/WordBankQuestion';
 import { SpeakingPronunciationQuestion } from '../../src/components/roadmap/questions/SpeakingPronunciationQuestion';
 import { ImageWordMatchQuestion } from '../../src/components/roadmap/questions/ImageWordMatchQuestion';
 
@@ -36,9 +39,14 @@ export default function DiagnosticScreen() {
   const topPadding = Math.max(insets.top, Platform.OS === 'android' ? 24 : 0);
   const bottomPadding = Math.max(insets.bottom, 16);
 
-  const [questions, setQuestions] = useState<DiagnosticQuestion[]>(MOCK_DIAGNOSTIC_QUESTIONS);
+  const { setDiagnosedLevel, setLearningPace, syncWithBackend } = useUserStore();
+  const { fetchTreeFromApi } = useRoadmapStore();
+
+  const [hasStarted, setHasStarted] = useState(false);
+  const [questions, setQuestions] = useState<DiagnosticQuestion[]>(MOCK_DIAGNOSTIC_QUESTIONS.slice(0, 18));
   const [testId, setTestId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showEarlyBeginnerOffer, setShowEarlyBeginnerOffer] = useState(false);
 
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -97,6 +105,88 @@ export default function DiagnosticScreen() {
     );
   }
 
+  const isItemCorrect = (item: DiagnosticQuestion, userAns: string) => {
+    const correctAns = item.question.correctAnswer;
+    if (item.question.type === 'MATCH_PAIRS') {
+      return userAns === 'PAIRS_COMPLETED' || Boolean(userAns && userAns !== '{}');
+    }
+    if (item.question.type === 'SENTENCE_WRITING' || item.question.type === 'WORD_BANK') {
+      return evaluateLanguageInput(userAns, String(correctAns), false).isCorrect;
+    }
+    if (item.question.type === 'SPEAKING_PRONUNCIATION') {
+      return evaluateLanguageInput(userAns, String(correctAns), true).isCorrect;
+    }
+    const opts = Array.isArray(item.question.options) ? item.question.options : [];
+    const hasExactOpt = opts.some((o: any) => String(o).trim() === String(correctAns).trim());
+    return hasExactOpt
+      ? userAns.trim() === String(correctAns).trim()
+      : userAns.toLowerCase().trim() === String(correctAns).toLowerCase().trim();
+  };
+
+  const handleSkipAsBeginner = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setIsSubmitting(true);
+    try {
+      await diagnosticApiService.skipAsBeginner();
+      await syncWithBackend().catch(() => {});
+      await fetchTreeFromApi().catch(() => {});
+    } catch {
+      // Fallback local A0
+    } finally {
+      setDiagnosedLevel('A0');
+      setLearningPace('SLOW');
+      setIsSubmitting(false);
+      router.replace('/lesson/a1_node_1' as any);
+    }
+  };
+
+  if (!hasStarted) {
+    return (
+      <View style={[styles.safeArea, { paddingTop: topPadding, paddingBottom: bottomPadding, paddingHorizontal: 20, justifyContent: 'center' }]}>
+        <View style={{ backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: '#1C1B1B', borderRadius: 16, padding: 20, gap: 14 }}>
+          <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FFF8E1', borderWidth: 1, borderColor: '#E8B400', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 }}>
+            <Sparkles size={13} color="#765A00" />
+            <Text style={{ fontSize: 11, fontWeight: '900', color: '#765A00' }}>UBICACIÓN RÁPIDA v1.1</Text>
+          </View>
+          <Text style={{ fontSize: 22, fontWeight: '900', color: '#1C1B1B' }}>
+            ¿Cómo prefieres comenzar?
+          </Text>
+          <Text style={{ fontSize: 13, color: '#5E5E5E', lineHeight: 19 }}>
+            Si estás empezando desde cero no te haremos pasar por fonética técnica. Si ya sabes inglés, puedes exonerar temas automáticamente.
+          </Text>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            disabled={isSubmitting}
+            onPress={handleSkipAsBeginner}
+            style={{ backgroundColor: '#FFF8E1', borderWidth: 2, borderColor: '#1C1B1B', borderRadius: 12, padding: 14 }}
+          >
+            <Text style={{ fontSize: 14, fontWeight: '900', color: '#1C1B1B' }}>
+              🌱 Empiezo desde cero (Ir a Lección 1)
+            </Text>
+            <Text style={{ fontSize: 12, color: '#5E5E5E', marginTop: 4 }}>
+              Omite el examen. Inicia en A0 con ritmo guiado y sin pérdida de vidas al inicio.
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            disabled={isSubmitting}
+            onPress={() => setHasStarted(true)}
+            style={{ backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: '#1C1B1B', borderRadius: 12, padding: 14 }}
+          >
+            <Text style={{ fontSize: 14, fontWeight: '900', color: '#1C1B1B' }}>
+              ⚡ Ya sé algo de inglés (Prueba de {questions.length} preguntas)
+            </Text>
+            <Text style={{ fontSize: 12, color: '#5E5E5E', marginTop: 4 }}>
+              Calibra tu nivel y exonera en el mapa los temas que ya dominas.
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   const handleNext = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
@@ -111,6 +201,15 @@ export default function DiagnosticScreen() {
     };
     setAnswers(updatedAnswers);
 
+    if (currentIdx === 5 && questions.length > 6 && !showEarlyBeginnerOffer) {
+      const b1Correct = questions
+        .slice(0, 6)
+        .filter(it => isItemCorrect(it, updatedAnswers[it.id] || '')).length;
+      if (b1Correct <= 2) {
+        setShowEarlyBeginnerOffer(true);
+      }
+    }
+
     if (currentIdx + 1 < questions.length) {
       setCurrentIdx(currentIdx + 1);
       setSelectedOption(null);
@@ -119,43 +218,32 @@ export default function DiagnosticScreen() {
     } else {
       setIsSubmitting(true);
       let correctCount = 0;
-      let phoneticsCorrect = 0;
-      let grammarCorrect = 0;
-      let vocabCorrect = 0;
-      let readingCorrect = 0;
-      let productionCorrect = 0;
+      const secCorrect: Record<string, number> = {
+        PHONETICS: 0,
+        GRAMMAR: 0,
+        VOCABULARY: 0,
+        READING_ICFES: 0,
+        PRODUCTION: 0,
+      };
+      const secTotal: Record<string, number> = {
+        PHONETICS: 0,
+        GRAMMAR: 0,
+        VOCABULARY: 0,
+        READING_ICFES: 0,
+        PRODUCTION: 0,
+      };
 
       questions.forEach(item => {
         const userAns = updatedAnswers[item.id] || '';
-        const correctAns = item.question.correctAnswer;
-        let isRight = false;
-
-        if (item.question.type === 'MATCH_PAIRS') {
-          isRight = userAns === 'PAIRS_COMPLETED' || Boolean(userAns && userAns !== '{}');
-        } else if (item.question.type === 'SENTENCE_WRITING') {
-          isRight = evaluateLanguageInput(userAns, String(correctAns), false).isCorrect;
-        } else if (item.question.type === 'SPEAKING_PRONUNCIATION') {
-          isRight = evaluateLanguageInput(userAns, String(correctAns), true).isCorrect;
-        } else {
-          const opts = Array.isArray(item.question.options) ? item.question.options : [];
-          const hasExactOpt = opts.some(o => o.trim() === String(correctAns).trim());
-          isRight = hasExactOpt
-            ? userAns.trim() === String(correctAns).trim()
-            : userAns.toLowerCase().trim() === String(correctAns).toLowerCase().trim();
-        }
-
-        if (isRight) {
+        if (secTotal[item.section] !== undefined) secTotal[item.section] += 1;
+        if (isItemCorrect(item, userAns)) {
           correctCount++;
-          if (item.section === 'PHONETICS') phoneticsCorrect++;
-          else if (item.section === 'GRAMMAR') grammarCorrect++;
-          else if (item.section === 'VOCABULARY') vocabCorrect++;
-          else if (item.section === 'READING_ICFES') readingCorrect++;
-          else if (item.section === 'PRODUCTION') productionCorrect++;
+          if (secCorrect[item.section] !== undefined) secCorrect[item.section] += 1;
         }
       });
 
       const percentage = Math.round((correctCount / questions.length) * 100);
-      const diagnosedLevel = percentage >= 75 ? 'A2' : 'A1';
+      const diagnosedLevel = percentage >= 75 ? 'A2' : percentage >= 40 ? 'A1' : 'A0';
       const recommendedPace = percentage >= 75 ? 'FAST' : percentage >= 40 ? 'MEDIUM' : 'SLOW';
 
       const navigateToResults = (params: any) => {
@@ -164,6 +252,24 @@ export default function DiagnosticScreen() {
           pathname: '/diagnostic/result' as any,
           params,
         });
+      };
+
+      const fallbackParams = {
+        total: String(questions.length),
+        correct: String(correctCount),
+        percentage: String(percentage),
+        level: diagnosedLevel,
+        pace: recommendedPace,
+        phonetics: String(secCorrect.PHONETICS),
+        phoneticsTotal: String(secTotal.PHONETICS || 2),
+        grammar: String(secCorrect.GRAMMAR),
+        grammarTotal: String(secTotal.GRAMMAR || 6),
+        vocab: String(secCorrect.VOCABULARY),
+        vocabTotal: String(secTotal.VOCABULARY || 4),
+        reading: String(secCorrect.READING_ICFES),
+        readingTotal: String(secTotal.READING_ICFES || 4),
+        production: String(secCorrect.PRODUCTION),
+        productionTotal: String(secTotal.PRODUCTION || 2),
       };
 
       if (testId) {
@@ -184,41 +290,26 @@ export default function DiagnosticScreen() {
               percentage: String(res.percentage ?? percentage),
               level: res.diagnosedLevel || diagnosedLevel,
               pace: res.recommendedPace || recommendedPace,
-              phonetics: String(res.sectionScores?.phonetics ?? phoneticsCorrect),
-              grammar: String(res.sectionScores?.grammar ?? grammarCorrect),
-              vocab: String(res.sectionScores?.vocabulary ?? vocabCorrect),
-              reading: String(res.sectionScores?.readingIcfes ?? readingCorrect),
-              production: String(res.sectionScores?.production ?? productionCorrect),
+              phonetics: String(res.sectionScores?.phonetics ?? secCorrect.PHONETICS),
+              phoneticsTotal: String(res.sectionTotals?.phonetics ?? (secTotal.PHONETICS || 2)),
+              grammar: String(res.sectionScores?.grammar ?? secCorrect.GRAMMAR),
+              grammarTotal: String(res.sectionTotals?.grammar ?? (secTotal.GRAMMAR || 6)),
+              vocab: String(res.sectionScores?.vocabulary ?? secCorrect.VOCABULARY),
+              vocabTotal: String(res.sectionTotals?.vocabulary ?? (secTotal.VOCABULARY || 4)),
+              reading: String(res.sectionScores?.readingIcfes ?? secCorrect.READING_ICFES),
+              readingTotal: String(res.sectionTotals?.readingIcfes ?? (secTotal.READING_ICFES || 4)),
+              production: String(res.sectionScores?.production ?? secCorrect.PRODUCTION),
+              productionTotal: String(res.sectionTotals?.production ?? (secTotal.PRODUCTION || 2)),
+              weak: (res.weakAreas || []).join(','),
+              unlocked: (res.unlockedNodes || []).join(','),
             });
           })
           .catch(err => {
             console.warn('Error enviando diagnóstico al backend, usando resultado local:', err);
-            navigateToResults({
-              total: String(questions.length),
-              correct: String(correctCount),
-              percentage: String(percentage),
-              level: diagnosedLevel,
-              pace: recommendedPace,
-              phonetics: String(phoneticsCorrect),
-              grammar: String(grammarCorrect),
-              vocab: String(vocabCorrect),
-              reading: String(readingCorrect),
-              production: String(productionCorrect),
-            });
+            navigateToResults(fallbackParams);
           });
       } else {
-        navigateToResults({
-          total: String(questions.length),
-          correct: String(correctCount),
-          percentage: String(percentage),
-          level: diagnosedLevel,
-          pace: recommendedPace,
-          phonetics: String(phoneticsCorrect),
-          grammar: String(grammarCorrect),
-          vocab: String(vocabCorrect),
-          reading: String(readingCorrect),
-          production: String(productionCorrect),
-        });
+        navigateToResults(fallbackParams);
       }
     }
   };
@@ -261,6 +352,31 @@ export default function DiagnosticScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {showEarlyBeginnerOffer && (
+          <View style={{ backgroundColor: '#FFF8E1', borderWidth: 2, borderColor: '#1C1B1B', borderRadius: 12, padding: 12, marginBottom: 12, gap: 8 }}>
+            <Text style={{ fontSize: 12, fontWeight: '900', color: '#1C1B1B' }}>
+              🌱 Vemos que estás empezando desde las bases (Nivel A0)
+            </Text>
+            <Text style={{ fontSize: 11, color: '#5E5E5E' }}>
+              Puedes ir directo a la Lección 1 sin responder preguntas avanzadas A2.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TouchableOpacity
+                onPress={handleSkipAsBeginner}
+                style={{ backgroundColor: '#1C1B1B', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '900' }}>Ir a Lección 1 (A0)</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setShowEarlyBeginnerOffer(false)}
+                style={{ backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#1C1B1B', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8 }}
+              >
+                <Text style={{ color: '#1C1B1B', fontSize: 11, fontWeight: '700' }}>Seguir</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
         <View style={styles.sectionBadge}>
           <Text style={{ fontSize: 14 }}>{currentSectionInfo.icon}</Text>
           <Text style={styles.sectionBadgeText}>
@@ -319,7 +435,20 @@ export default function DiagnosticScreen() {
           />
         )}
 
-        {/* 5. SENTENCE WRITING (CONSTRUCCIÓN DE ORACIONES) */}
+        {/* 5. WORD BANK & SENTENCE WRITING */}
+        {q?.type === 'WORD_BANK' && (
+          <WordBankQuestion
+            key={currentItem.id}
+            prompt={q.prompt}
+            contextText={q.contextText}
+            tokens={Array.isArray(q.options?.tokens) ? q.options.tokens : String(q.correctAnswer).split(' ')}
+            distractors={Array.isArray(q.options?.distractors) ? q.options.distractors : []}
+            value={writtenInput}
+            onChangeValue={setWrittenInput}
+            disabled={false}
+          />
+        )}
+
         {q?.type === 'SENTENCE_WRITING' && (
           <SentenceWritingQuestion
             key={currentItem.id}

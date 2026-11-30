@@ -40,7 +40,7 @@ export type ConceptCategory =
   | 'CONVERSATIONAL_FILLER'
   | 'ABSTRACT_NOUN';
 
-export type DictationInputMode = 'FREE_TEXT' | 'EXACT_BOXES' | 'DYNAMIC_EXPANDING';
+export type DictationInputMode = 'EXACT_BOXES_GUIDED' | 'EXACT_BOXES' | 'FREE_TEXT' | 'DYNAMIC_EXPANDING';
 export type DictationDirection = 'NORMAL' | 'INVERSE' | 'NATIVE_INVERSE';
 
 // ==========================================
@@ -245,6 +245,7 @@ export type QuestionType =
   | 'MATCH_PAIRS'
   | 'FILL_IN_BLANK'
   | 'SENTENCE_WRITING'
+  | 'WORD_BANK'
   | 'IMAGE_WORD_MATCH'
   | 'MULTIPLE_CHOICE_ICFES';
 
@@ -321,6 +322,7 @@ export interface RoadmapNode {
   icon: string;
   status: NodeStatus;
   starsEarned: number; // 0 to 3
+  completionSource?: string;
   prerequisites: string[];
   totalSublessons: number;
   completedSublessons: number;
@@ -340,7 +342,16 @@ export interface DiagnosticResult {
   percentage: number;
   diagnosedLevel: CEFRLevel;
   recommendedPace: LearningPace;
+  weakAreas?: string[];
+  unlockedNodes?: string[];
   sectionScores: {
+    phonetics: number;
+    grammar: number;
+    vocabulary: number;
+    readingIcfes: number;
+    production: number;
+  };
+  sectionTotals?: {
     phonetics: number;
     grammar: number;
     vocabulary: number;

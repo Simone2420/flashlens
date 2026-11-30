@@ -34,21 +34,30 @@ export default function DiagnosticResultScreen() {
     level?: string;
     pace?: string;
     phonetics?: string;
+    phoneticsTotal?: string;
     grammar?: string;
+    grammarTotal?: string;
     vocab?: string;
+    vocabTotal?: string;
     reading?: string;
+    readingTotal?: string;
     production?: string;
+    productionTotal?: string;
+    unlocked?: string;
+    weak?: string;
   }>();
 
   const { setDiagnosedLevel, setLearningPace } = useUserStore();
   const { recalculatePaceTransition, applyDiagnosticLevel } = useRoadmapStore();
 
-  const total = Number(params.total) || 25;
-  const correct = Number(params.correct) || 18;
-  const percentage = Number(params.percentage) || 72;
+  const total = Number(params.total) || 18;
+  const correct = Number(params.correct) || 0;
+  const percentage = Number(params.percentage) || 0;
   const rawLevel = params.level as string | undefined;
-  const level: CEFRLevel = rawLevel === 'A0' || !rawLevel ? 'A1' : (rawLevel as CEFRLevel);
+  const level: CEFRLevel = (rawLevel as CEFRLevel) || 'A1';
   const defaultPace: LearningPace = (params.pace as LearningPace) || 'MEDIUM';
+  const unlockedNodes = params.unlocked ? params.unlocked.split(',').filter(Boolean) : [];
+  const weakAreas = params.weak ? params.weak.split(',').filter(Boolean) : [];
 
   const [selectedPace, setSelectedPace] = useState<LearningPace>(defaultPace);
 
@@ -56,7 +65,7 @@ export default function DiagnosticResultScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setDiagnosedLevel(level);
     setLearningPace(selectedPace);
-    applyDiagnosticLevel(level);
+    applyDiagnosticLevel(level, unlockedNodes);
     recalculatePaceTransition(selectedPace);
 
     router.replace({
@@ -89,7 +98,7 @@ export default function DiagnosticResultScreen() {
           </View>
           <Text style={styles.resultTitle}>¡Diagnóstico Completado!</Text>
           <Text style={styles.resultSubtitle}>
-            Evaluación oficial con 25 preguntas completada con éxito.
+            Evaluación adaptativa de {total} preguntas completada con éxito.
           </Text>
 
           <View style={styles.scoreRow}>
@@ -126,24 +135,31 @@ export default function DiagnosticResultScreen() {
         <View style={styles.breakdownCard}>
           <View style={styles.breakdownRow}>
             <Text style={styles.breakdownLabel}>🔊 Fonética & Discriminación Auditiva</Text>
-            <Text style={styles.breakdownScore}>{params.phonetics || '4'}/5</Text>
+            <Text style={styles.breakdownScore}>{params.phonetics || '0'}/{params.phoneticsTotal || '2'}</Text>
           </View>
           <View style={styles.breakdownRow}>
             <Text style={styles.breakdownLabel}>📐 Estructuras Gramaticales A1-A2</Text>
-            <Text style={styles.breakdownScore}>{params.grammar || '3'}/5</Text>
+            <Text style={styles.breakdownScore}>{params.grammar || '0'}/{params.grammarTotal || '6'}</Text>
           </View>
           <View style={styles.breakdownRow}>
             <Text style={styles.breakdownLabel}>📚 Vocabulario & Subcategorías Abstractas</Text>
-            <Text style={styles.breakdownScore}>{params.vocab || '4'}/5</Text>
+            <Text style={styles.breakdownScore}>{params.vocab || '0'}/{params.vocabTotal || '4'}</Text>
           </View>
           <View style={styles.breakdownRow}>
             <Text style={styles.breakdownLabel}>📖 Lectura y Comprensión Contextual</Text>
-            <Text style={styles.breakdownScore}>{params.reading || '4'}/5</Text>
+            <Text style={styles.breakdownScore}>{params.reading || '0'}/{params.readingTotal || '4'}</Text>
           </View>
           <View style={styles.breakdownRow}>
             <Text style={styles.breakdownLabel}>✍️ Producción Escrita y Construcción</Text>
-            <Text style={styles.breakdownScore}>{params.production || '3'}/5</Text>
+            <Text style={styles.breakdownScore}>{params.production || '0'}/{params.productionTotal || '2'}</Text>
           </View>
+          {weakAreas.length > 0 && (
+            <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#EAEAEA' }}>
+              <Text style={{ fontSize: 11, fontWeight: '900', color: '#765A00' }}>
+                🎯 Áreas prioritarias a reforzar: {weakAreas.join(' • ')}
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Selector de Ritmo Calibrado */}

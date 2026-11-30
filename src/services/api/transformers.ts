@@ -155,6 +155,7 @@ export function transformRoadmapNodeFromBackend(raw: any): RoadmapNode {
     icon: raw.icon || 'star',
     status: raw.status || 'LOCKED',
     starsEarned: Number(raw.stars_earned ?? 0),
+    completionSource: raw.completion_source || undefined,
     prerequisites: Array.isArray(raw.prerequisites) ? raw.prerequisites : [],
     totalSublessons: Number(raw.total_sublessons ?? 0),
     completedSublessons: Number(raw.completed_sublessons ?? 0),

@@ -1,6 +1,7 @@
 import { apiClient } from './apiClient';
-import { RoadmapNode, Sublesson } from '../../types';
+import { RoadmapNode, Sublesson, SublessonQuestionItem } from '../../types';
 import {
+  transformQuestionFromBackend,
   transformRoadmapNodeFromBackend,
   transformSublessonFromBackend,
 } from './transformers';
@@ -12,6 +13,24 @@ export interface SubmitSublessonResult {
   xpEarned: number;
   starsEarned: number;
   nodeCompleted: boolean;
+  unlockedNextNodes: string[];
+}
+
+export interface NodeTestOutResponse {
+  nodeId: string;
+  nodeTitle: string;
+  cefrLevel: string;
+  passThreshold: number;
+  questions: SublessonQuestionItem[];
+}
+
+export interface NodeTestOutSubmitResponse {
+  nodeId: string;
+  passed: boolean;
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+  xpEarned: number;
   unlockedNextNodes: string[];
 }
 
@@ -78,6 +97,37 @@ class RoadmapApiService {
       starsEarned: Number(res.stars_earned ?? 0),
       nodeCompleted: Boolean(res.node_completed),
       unlockedNextNodes: Array.isArray(res.unlocked_next_nodes) ? res.unlocked_next_nodes : [],
+    };
+  }
+
+  public async getNodeTestOut(nodeId: string): Promise<NodeTestOutResponse> {
+    const res = await apiClient.get(`/roadmap/nodes/${nodeId}/test-out`);
+    return {
+      nodeId: String(res?.node_id || nodeId),
+      nodeTitle: String(res?.node_title || ''),
+      cefrLevel: String(res?.cefr_level || 'A1'),
+      passThreshold: Number(res?.pass_threshold ?? 80),
+      questions: Array.isArray(res?.questions) ? res.questions.map(transformQuestionFromBackend) : [],
+    };
+  }
+
+  public async submitNodeTestOut(
+    nodeId: string,
+    answers: { questionId: string; userAnswer: any }[],
+    score?: number
+  ): Promise<NodeTestOutSubmitResponse> {
+    const res = await apiClient.post(`/roadmap/nodes/${nodeId}/test-out/submit`, {
+      answers: answers.map(a => ({ question_id: a.questionId, user_answer: a.userAnswer })),
+      score,
+    });
+    return {
+      nodeId: String(res?.node_id || nodeId),
+      passed: Boolean(res?.passed),
+      score: Number(res?.score ?? score ?? 0),
+      correctCount: Number(res?.correct_count ?? 0),
+      totalQuestions: Number(res?.total_questions ?? answers.length),
+      xpEarned: Number(res?.xp_earned ?? 0),
+      unlockedNextNodes: Array.isArray(res?.unlocked_next_nodes) ? res.unlocked_next_nodes : [],
     };
   }
 }

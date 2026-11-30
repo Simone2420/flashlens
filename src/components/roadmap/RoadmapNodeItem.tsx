@@ -92,11 +92,11 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
 
   const handlePress = () => {
     if (isLocked) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      Haptics.selectionAsync();
     } else {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      onPress(node);
     }
+    onPress(node);
   };
 
   return (
@@ -174,6 +174,22 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
         {(isCheckpoint || node.orderIndex % 5 === 0) && (
           <View style={styles.checkpointBadge}>
             <Sparkles size={9} color="#503C00" />
+          </View>
+        )}
+        {(node.completionSource === 'DIAGNOSTIC_SKIP' || node.completionSource === 'TEST_OUT') && (
+          <View
+            style={{
+              position: 'absolute',
+              bottom: -6,
+              backgroundColor: '#16A34A',
+              paddingHorizontal: 5,
+              paddingVertical: 1,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ fontSize: 7, fontWeight: '900', color: '#FFFFFF' }}>
+              {node.completionSource === 'TEST_OUT' ? 'SALTADO' : 'EXONERADO'}
+            </Text>
           </View>
         )}
       </TouchableOpacity>

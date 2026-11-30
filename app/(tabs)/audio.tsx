@@ -61,7 +61,7 @@ export default function AudioLabScreen() {
       setRefreshing(false);
     }
   }, []);
-  const [selectedSpeed, setSelectedSpeed] = useState<number>(1.0);
+  const [selectedSpeed, setSelectedSpeed] = useState<number>(profile.learningPace === 'SLOW' ? 0.75 : 1.0);
   const FREE_SPEEDS = [0.75, 1.0, 1.25];
   const {
     currentCardIndex,
@@ -258,9 +258,12 @@ export default function AudioLabScreen() {
       addXP(dictationMode === 'BURST' ? 25 : dictationMode === 'SENTENCE' ? 20 : 15);
     } else {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      const hasLivesRemaining = loseLife();
-      if (!hasLivesRemaining) {
-        setShowNoLivesModal(true);
+      // En modo Lento (SLOW) protegemos al principiante sin quitar vidas
+      if (profile.learningPace !== 'SLOW') {
+        const hasLivesRemaining = loseLife();
+        if (!hasLivesRemaining) {
+          setShowNoLivesModal(true);
+        }
       }
     }
     return result.isCorrect;

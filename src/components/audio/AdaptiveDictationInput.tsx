@@ -120,48 +120,76 @@ export const AdaptiveDictationInput: React.FC<AdaptiveDictationInputProps> = ({
     );
   }
 
-  // CASO 2: MODO LENTO (SLOW) - PALABRAS (TEXTO LIBRE SIN CASILLAS)
+  // CASO 2: MODO LENTO (SLOW) - CASILLAS EXACTAS CON 1ª LETRA GUÍA (ANDAMIAJE MÁXIMO)
   if (learningPace === 'SLOW') {
+    const baseLength = calculatedMinLength || targetLength;
+    const visibleBoxesCount = Math.max(baseLength, inputValue.length + (disabled ? 0 : 1));
+    const firstLetterHint = cleanTarget.slice(0, 1).toUpperCase();
+
     return (
       <View style={styles.container}>
         <View style={styles.paceTag}>
-          <Text style={styles.paceTagText}>🐢 MODO LENTO: TEXTO LIBRE SIMPLE</Text>
+          <Text style={styles.paceTagText}>
+            🐢 MODO GUIADO: {baseLength} CASILLAS + PISTA "{firstLetterHint}" (SIN PERDER VIDAS)
+          </Text>
         </View>
 
         <TextInput
           ref={inputRef}
-          style={[styles.freeTextInput, diffs && styles.inputEvaluated]}
-          placeholder="Escribe aquí la palabra que escuchas..."
-          placeholderTextColor="#747878"
+          style={styles.hiddenInput}
           value={inputValue}
           onChangeText={handleChangeText}
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
           autoComplete="off"
+          contextMenuHidden={true}
+          keyboardType="visible-password"
           editable={!disabled}
           returnKeyType="done"
           onSubmitEditing={() => onSubmit(inputValue)}
         />
 
-        {diffs && diffs.length > 0 && (
-          <View style={styles.diffVisualizerRow}>
-            {diffs.map((d, idx) => (
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => inputRef.current?.focus()}
+          style={styles.boxesRow}
+        >
+          {Array.from({ length: visibleBoxesCount }).map((_, idx) => {
+            const rawChar = inputValue[idx] || '';
+            const isSpace = rawChar === ' ';
+            const showFirstHint = idx === 0 && !rawChar && Boolean(firstLetterHint);
+            const displayChar = isSpace ? '␣' : rawChar || (showFirstHint ? firstLetterHint : '');
+            const isCurrent = idx === inputValue.length && !disabled;
+            const diff = diffs ? diffs[idx] : null;
+
+            return (
               <View
                 key={idx}
                 style={[
-                  styles.diffCharBadge,
-                  d.status === 'CORRECT' && styles.diffCorrect,
-                  d.status === 'WRONG' && styles.diffWrong,
-                  d.status === 'MISSING' && styles.diffMissing,
-                  d.status === 'EXTRA' && styles.diffExtra,
+                  styles.box,
+                  isSpace && styles.boxSpace,
+                  isCurrent && styles.boxActive,
+                  diff?.status === 'CORRECT' && styles.boxCorrect,
+                  diff?.status === 'WRONG' && styles.boxWrong,
+                  diff?.status === 'MISSING' && styles.boxMissing,
                 ]}
               >
-                <Text style={styles.diffCharText}>{d.char || ' '}</Text>
+                <Text
+                  style={[
+                    styles.boxText,
+                    showFirstHint && { color: '#9CA3AF' },
+                    isSpace && styles.boxTextSpace,
+                    diff?.status === 'CORRECT' && styles.boxTextCorrect,
+                    diff?.status === 'WRONG' && styles.boxTextWrong,
+                  ]}
+                >
+                  {displayChar}
+                </Text>
               </View>
-            ))}
-          </View>
-        )}
+            );
+          })}
+        </TouchableOpacity>
       </View>
     );
   }
@@ -241,20 +269,20 @@ export const AdaptiveDictationInput: React.FC<AdaptiveDictationInputProps> = ({
     );
   }
 
-  // CASO 4: MODO RÁPIDO (FAST) - CASILLAS DINÁMICAS (LONGITUD OCULTA)
-  const displayedBoxesCount = Math.max(2, inputValue.length + 1);
-
+  // CASO 4: MODO RÁPIDO (FAST) - ESCRITURA CIEGA (SIN PISTA DE LONGITUD)
   return (
     <View style={styles.container}>
       <View style={[styles.paceTag, styles.paceTagFast]}>
         <Text style={[styles.paceTagText, styles.paceTagTextFast]}>
-          ⚡ MODO RÁPIDO: CASILLAS DINÁMICAS (LONGITUD OCULTA)
+          ⚡ MODO RÁPIDO: ESCRITURA CIEGA (LONGITUD OCULTA)
         </Text>
       </View>
 
       <TextInput
         ref={inputRef}
-        style={styles.hiddenInput}
+        style={[styles.freeTextInput, diffs && styles.inputEvaluated]}
+        placeholder="Escribe sin pistas lo que escuchas..."
+        placeholderTextColor="#747878"
         value={inputValue}
         onChangeText={handleChangeText}
         autoCapitalize="none"
@@ -262,50 +290,29 @@ export const AdaptiveDictationInput: React.FC<AdaptiveDictationInputProps> = ({
         spellCheck={false}
         autoComplete="off"
         contextMenuHidden={true}
-        keyboardType="visible-password"
         editable={!disabled}
         returnKeyType="done"
         onSubmitEditing={() => onSubmit(inputValue)}
       />
 
-      <TouchableOpacity
-        activeOpacity={1}
-        onPress={() => inputRef.current?.focus()}
-        style={styles.boxesRow}
-      >
-        {Array.from({ length: displayedBoxesCount }).map((_, idx) => {
-          const rawChar = inputValue[idx] || '';
-          const isSpace = rawChar === ' ';
-          const displayChar = isSpace ? '␣' : rawChar;
-          const isCurrent = idx === inputValue.length && !disabled;
-          const diff = diffs ? diffs[idx] : null;
-
-          return (
+      {diffs && diffs.length > 0 && (
+        <View style={styles.diffVisualizerRow}>
+          {diffs.map((d, idx) => (
             <View
               key={idx}
               style={[
-                styles.box,
-                isSpace && styles.boxSpace,
-                isCurrent && styles.boxActive,
-                diff?.status === 'CORRECT' && styles.boxCorrect,
-                diff?.status === 'WRONG' && styles.boxWrong,
-                diff?.status === 'EXTRA' && styles.boxExtra,
+                styles.diffCharBadge,
+                d.status === 'CORRECT' && styles.diffCorrect,
+                d.status === 'WRONG' && styles.diffWrong,
+                d.status === 'MISSING' && styles.diffMissing,
+                d.status === 'EXTRA' && styles.diffExtra,
               ]}
             >
-              <Text
-                style={[
-                  styles.boxText,
-                  isSpace && styles.boxTextSpace,
-                  diff?.status === 'CORRECT' && styles.boxTextCorrect,
-                  diff?.status === 'WRONG' && styles.boxTextWrong,
-                ]}
-              >
-                {displayChar}
-              </Text>
+              <Text style={styles.diffCharText}>{d.char || ' '}</Text>
             </View>
-          );
-        })}
-      </TouchableOpacity>
+          ))}
+        </View>
+      )}
     </View>
   );
 };

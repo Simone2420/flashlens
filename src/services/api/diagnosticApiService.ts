@@ -49,6 +49,41 @@ class DiagnosticApiService {
     };
   }
 
+  private mapSubmitResponse(res: any, fallbackTotal: number): DiagnosticResult {
+    const sectionBreakdown: Record<string, number> = {};
+    const sectionTotals: Record<string, number> = {};
+    if (Array.isArray(res?.section_breakdown)) {
+      res.section_breakdown.forEach((s: any) => {
+        sectionBreakdown[s.section] = Number(s.correct ?? 0);
+        sectionTotals[s.section] = Number(s.total ?? 5);
+      });
+    }
+
+    return {
+      totalQuestions: Number(res.total_questions ?? fallbackTotal),
+      correctAnswers: Number(res.correct_count ?? 0),
+      percentage: Number(res.score_percentage ?? 0),
+      diagnosedLevel: (res.diagnosed_level as CEFRLevel) || 'A1',
+      recommendedPace: (res.suggested_pace as LearningPace) || 'MEDIUM',
+      weakAreas: Array.isArray(res.weak_areas) ? res.weak_areas : [],
+      unlockedNodes: Array.isArray(res.unlocked_nodes) ? res.unlocked_nodes : [],
+      sectionScores: {
+        phonetics: sectionBreakdown['PHONETICS'] ?? 0,
+        grammar: sectionBreakdown['GRAMMAR'] ?? 0,
+        vocabulary: sectionBreakdown['VOCABULARY'] ?? 0,
+        readingIcfes: sectionBreakdown['READING_ICFES'] ?? 0,
+        production: sectionBreakdown['PRODUCTION'] ?? 0,
+      },
+      sectionTotals: {
+        phonetics: sectionTotals['PHONETICS'] ?? 0,
+        grammar: sectionTotals['GRAMMAR'] ?? 0,
+        vocabulary: sectionTotals['VOCABULARY'] ?? 0,
+        readingIcfes: sectionTotals['READING_ICFES'] ?? 0,
+        production: sectionTotals['PRODUCTION'] ?? 0,
+      },
+    };
+  }
+
   /**
    * Envía las respuestas para calificación automática y asignación de nivel CEFR
    */
@@ -62,28 +97,15 @@ class DiagnosticApiService {
     };
 
     const res = await apiClient.post('/diagnostic/submit', body);
+    return this.mapSubmitResponse(res, payload.answers.length);
+  }
 
-    const sectionBreakdown: Record<string, number> = {};
-    if (Array.isArray(res?.section_breakdown)) {
-      res.section_breakdown.forEach((s: any) => {
-        sectionBreakdown[s.section] = Number(s.correct ?? 0);
-      });
-    }
-
-    return {
-      totalQuestions: Number(res.total_questions ?? payload.answers.length),
-      correctAnswers: Number(res.correct_count ?? 0),
-      percentage: Number(res.score_percentage ?? 0),
-      diagnosedLevel: (res.diagnosed_level as CEFRLevel) || 'A1',
-      recommendedPace: (res.suggested_pace as LearningPace) || 'MEDIUM',
-      sectionScores: {
-        phonetics: sectionBreakdown['PHONETICS'] ?? 0,
-        grammar: sectionBreakdown['GRAMMAR'] ?? 0,
-        vocabulary: sectionBreakdown['VOCABULARY'] ?? 0,
-        readingIcfes: sectionBreakdown['READING_ICFES'] ?? 0,
-        production: sectionBreakdown['PRODUCTION'] ?? 0,
-      },
-    };
+  /**
+   * Omite el examen diagnóstico ubicando al principiante en A0 / SLOW sin fricción
+   */
+  public async skipAsBeginner(): Promise<DiagnosticResult> {
+    const res = await apiClient.post('/diagnostic/skip-beginner', {});
+    return this.mapSubmitResponse(res, 18);
   }
 }
 

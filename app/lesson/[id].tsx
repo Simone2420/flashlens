@@ -18,11 +18,15 @@ import {
   ArrowRight,
   Sparkles,
   Play,
+  ShieldCheck,
+  Zap,
+  Lightbulb,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { COLORS, SPACING, SHADOWS, BORDER_RADIUS } from '../../src/constants/theme';
 import { useRoadmapStore } from '../../src/store/useRoadmapStore';
 import { useUserStore } from '../../src/store/useUserStore';
+import { roadmapApiService } from '../../src/services/api';
 import { Sublesson, SublessonQuestionItem, SublessonExplanation } from '../../src/types';
 
 // Componentes especializados
@@ -31,6 +35,7 @@ import { MatchPairsQuestion } from '../../src/components/roadmap/questions/Match
 import { FillInBlankQuestion } from '../../src/components/roadmap/questions/FillInBlankQuestion';
 import { MultipleChoiceIcfesQuestion } from '../../src/components/roadmap/questions/MultipleChoiceIcfesQuestion';
 import { SentenceWritingQuestion } from '../../src/components/roadmap/questions/SentenceWritingQuestion';
+import { WordBankQuestion } from '../../src/components/roadmap/questions/WordBankQuestion';
 import { SpeakingPronunciationQuestion } from '../../src/components/roadmap/questions/SpeakingPronunciationQuestion';
 import { ImageWordMatchQuestion } from '../../src/components/roadmap/questions/ImageWordMatchQuestion';
 import { evaluateLanguageInput } from '../../src/services/languageEvaluation';
@@ -40,17 +45,19 @@ import { formatPace } from '../../src/constants/labels';
 type LessonPhase = 'SUBLESSON_PICKER' | 'THEORY' | 'QUESTION' | 'CHECKPOINT' | 'SUMMARY' | 'COMPLETE';
 
 export default function LessonScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, testout } = useLocalSearchParams<{ id: string; testout?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const { getNodeById, getVisibleSublessons, completeSublesson, fetchNodeSublessons } = useRoadmapStore();
+  const { getNodeById, getVisibleSublessons, completeSublesson, passNodeTestOut, fetchNodeSublessons } = useRoadmapStore();
   const { profile, lives, loseLife, addXP, registerDailyActivity } = useUserStore();
   const node = getNodeById(id || '');
   const visibleSublessons = id ? getVisibleSublessons(id, profile.learningPace) : [];
   const hasCachedSublessons = visibleSublessons.length > 0;
   const topPadding = Math.max(insets.top, Platform.OS === 'android' ? 24 : 12);
   const bottomPadding = Math.max(insets.bottom, 16);
+  const isProtectedZone = id === 'a1_node_1' || id === 'a1_node_2';
+  const isFastPace = profile.learningPace === 'FAST';
 
   const [loadingSublessons, setLoadingSublessons] = useState(!hasCachedSublessons);
 
@@ -77,11 +84,69 @@ export default function LessonScreen() {
   const [lessonPhase, setLessonPhase] = useState<LessonPhase>('SUBLESSON_PICKER');
   const [currentExplanation, setCurrentExplanation] = useState<SublessonExplanation | null>(null);
   const [questionIdx, setQuestionIdx] = useState(0);
+  const [sessionQuestions, setSessionQuestions] = useState<SublessonQuestionItem[]>([]);
+  const [baseQuestionCount, setBaseQuestionCount] = useState(0);
+  const [wrongFirstTryIds, setWrongFirstTryIds] = useState<string[]>([]);
+  const [requeuedIds, setRequeuedIds] = useState<string[]>([]);
+  const [matchPairHadMistake, setMatchPairHadMistake] = useState(false);
+  const [finalScore, setFinalScore] = useState(100);
+  const [showQuickRule, setShowQuickRule] = useState(false);
+  const [isTestOutMode, setIsTestOutMode] = useState(false);
+  const [testOutAnswers, setTestOutAnswers] = useState<{ questionId: string; userAnswer: any }[]>([]);
+  const [testOutPassed, setTestOutPassed] = useState<boolean | null>(null);
+
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [writtenInput, setWrittenInput] = useState('');
   const [isAnswered, setIsAnswered] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
   const [showNoLivesModal, setShowNoLivesModal] = useState(false);
+
+  const startTestOutFlow = async () => {
+    if (!node) return;
+    let picked: SublessonQuestionItem[] = [];
+    try {
+      const res = await roadmapApiService.getNodeTestOut(node.id);
+      picked = res.questions || [];
+    } catch {
+      picked = (node.sublessons || [])
+        .map(s => (s.questions || []).find(q => q.type !== 'SPEAKING_PRONUNCIATION') || (s.questions || [])[0])
+        .filter((q): q is SublessonQuestionItem => Boolean(q))
+        .slice(0, 5);
+    }
+    if (picked.length === 0) return;
+
+    setIsTestOutMode(true);
+    setTestOutAnswers([]);
+    setTestOutPassed(null);
+    setActiveSublesson({
+      id: `testout-${node.id}`,
+      nodeId: node.id,
+      title: `Test-Out: ${node.title}`,
+      orderIndex: 0,
+      paceTier: 'ALL',
+      xpReward: 40,
+      isCompleted: false,
+      score: 0,
+      questions: picked,
+    });
+    setSessionQuestions(picked);
+    setBaseQuestionCount(picked.length);
+    setWrongFirstTryIds([]);
+    setRequeuedIds([]);
+    setMatchPairHadMistake(false);
+    setQuestionIdx(0);
+    setIsAnswered(false);
+    setSelectedOption(null);
+    setWrittenInput('');
+    setShowQuickRule(false);
+    setLessonPhase('QUESTION');
+  };
+
+  useEffect(() => {
+    if (testout === '1' && node && lessonPhase === 'SUBLESSON_PICKER' && !isTestOutMode) {
+      startTestOutFlow();
+    }
+  }, [testout, node?.id]);
 
   if (loadingSublessons) {
     return (
@@ -142,7 +207,45 @@ export default function LessonScreen() {
                 Mostrando {visibleSublessons.length} prácticas adaptadas a tu ritmo ({formatPace(profile.learningPace)})
               </Text>
             </View>
+            {isProtectedZone && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 8, backgroundColor: '#DCFCE7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, alignSelf: 'flex-start' }}>
+                <ShieldCheck size={13} color="#166534" />
+                <Text style={{ fontSize: 10, fontWeight: '900', color: '#166534' }}>ZONA PROTEGIDA (SIN PERDER VIDAS)</Text>
+              </View>
+            )}
           </View>
+
+          {node.status !== 'COMPLETED' && (
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={startTestOutFlow}
+              style={{
+                backgroundColor: '#FFFFFF',
+                borderWidth: 2,
+                borderColor: '#1C1B1B',
+                borderRadius: 12,
+                padding: 12,
+                marginBottom: 14,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                <Zap size={18} color="#E8B400" fill="#E8B400" />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '900', color: '#1C1B1B' }}>
+                    ¿Ya dominas este tema? Saltar nodo (Test-Out)
+                  </Text>
+                  <Text style={{ fontSize: 11, color: '#5E5E5E' }}>
+                    5 preguntas rápidas (≥80%) para desbloquear el siguiente nivel.
+                  </Text>
+                </View>
+              </View>
+              <ArrowRight size={16} color="#1C1B1B" />
+            </TouchableOpacity>
+          )}
 
           <Text style={styles.sublessonsHeading}>SUBLECCIONES DEL NODO</Text>
 
@@ -155,20 +258,29 @@ export default function LessonScreen() {
                 key={sub.id}
                 activeOpacity={0.88}
                 onPress={() => {
-                  if (lives.currentLives <= 0) {
+                  if (!isProtectedZone && lives.currentLives <= 0) {
                     setShowNoLivesModal(true);
                     return;
                   }
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  const subQs = sub.questions || [];
+                  setIsTestOutMode(false);
+                  setTestOutPassed(null);
                   setActiveSublesson(sub);
+                  setSessionQuestions(subQs);
+                  setBaseQuestionCount(subQs.length);
+                  setWrongFirstTryIds([]);
+                  setRequeuedIds([]);
+                  setMatchPairHadMistake(false);
+                  setShowQuickRule(false);
                   setQuestionIdx(0);
                   setIsAnswered(false);
                   setSelectedOption(null);
                   setWrittenInput('');
 
-                  // Si la sublección contiene explicación INTRO, mostrarla primero estilo SoloLearn
+                  // En FAST saltamos teoría obligatoria (just-in-time); en SLOW/MEDIUM abrimos INTRO
                   const introExp = (sub.explanations || []).find(e => e.placement === 'INTRO');
-                  if (introExp) {
+                  if (introExp && !isFastPace) {
                     setCurrentExplanation(introExp);
                     setLessonPhase('THEORY');
                   } else {
@@ -246,7 +358,11 @@ export default function LessonScreen() {
             if (lessonPhase === 'THEORY' || lessonPhase === 'CHECKPOINT') {
               setLessonPhase('QUESTION');
             } else if (lessonPhase === 'SUMMARY') {
-              const { xpEarned } = completeSublesson(node.id, activeSublesson.id, 100);
+              const computedScore = baseQuestionCount > 0
+                ? Math.max(0, Math.round(((baseQuestionCount - wrongFirstTryIds.length) / baseQuestionCount) * 100))
+                : 100;
+              setFinalScore(computedScore);
+              const { xpEarned } = completeSublesson(node.id, activeSublesson.id, computedScore);
               if (xpEarned > 0) addXP(xpEarned);
               registerDailyActivity('LESSON');
               setLessonPhase('COMPLETE');
@@ -264,22 +380,30 @@ export default function LessonScreen() {
 
   // 3. FASE DE FINALIZACIÓN Y RECOMPENSA DE XP
   if (lessonPhase === 'COMPLETE') {
+    const failedTestOut = isTestOutMode && testOutPassed === false;
     return (
       <View style={[styles.safeArea, { paddingTop: topPadding }]}>
         <View style={[styles.completedSublessonBox, { paddingBottom: bottomPadding + 20 }]}>
-          <Sparkles size={64} color="#E8B400" />
-          <Text style={styles.completedSubTitle}>¡Sublección Dominada!</Text>
+          <Sparkles size={64} color={failedTestOut ? '#F59E0B' : '#E8B400'} />
+          <Text style={styles.completedSubTitle}>
+            {failedTestOut ? 'Casi lo logras (Test-Out)' : isTestOutMode ? '¡Nodo Exonerado!' : '¡Sublección Dominada!'}
+          </Text>
           <Text style={styles.completedSubMeta}>
-            Completaste con éxito todos los ejercicios pedagógicos.
+            {failedTestOut
+              ? `Obtuviste ${finalScore}% (se requiere ≥80% para saltar el nodo). Practica las sublecciones.`
+              : `Completaste ${activeSublesson.title} con ${finalScore}% de precisión real.`}
           </Text>
           <View style={styles.xpRewardPill}>
-            <Text style={styles.xpRewardText}>+{activeSublesson.xpReward || 20} XP Ganados</Text>
+            <Text style={styles.xpRewardText}>
+              {failedTestOut ? `Precisión: ${finalScore}%` : `+${activeSublesson.xpReward || 20} XP Ganados`}
+            </Text>
           </View>
           <TouchableOpacity
             activeOpacity={0.88}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               setLessonPhase('SUBLESSON_PICKER');
+              setIsTestOutMode(false);
               setActiveSublesson(null);
             }}
             style={styles.finishSublessonBtn}
@@ -293,8 +417,10 @@ export default function LessonScreen() {
   }
 
   // 4. EJECUCIÓN DE PREGUNTAS DE LA SUBLECCIÓN
-  const currentQuestions = activeSublesson.questions || [];
+  const currentQuestions = sessionQuestions.length > 0 ? sessionQuestions : (activeSublesson.questions || []);
   const currentQ: SublessonQuestionItem | undefined = currentQuestions[questionIdx];
+  const isCurrentRetry = questionIdx >= baseQuestionCount;
+  const introTheory = (activeSublesson.explanations || []).find(e => e.placement === 'INTRO');
 
   const hasCurrentAnswer =
     currentQ?.type === 'MATCH_PAIRS'
@@ -322,12 +448,22 @@ export default function LessonScreen() {
       correct = hasExactOpt
         ? selectedOption?.trim() === String(currentQ.correctAnswer).trim()
         : selectedOption?.toLowerCase().trim() === String(currentQ.correctAnswer).toLowerCase().trim();
-    } else if (currentQ.type === 'SENTENCE_WRITING') {
+    } else if (currentQ.type === 'SENTENCE_WRITING' || currentQ.type === 'WORD_BANK') {
       const result = evaluateLanguageInput(writtenInput, String(currentQ.correctAnswer), false);
       correct = result.isCorrect;
     } else if (currentQ.type === 'SPEAKING_PRONUNCIATION') {
       const result = evaluateLanguageInput(writtenInput, String(currentQ.correctAnswer), true);
       correct = result.isCorrect;
+    }
+
+    if (isTestOutMode) {
+      setTestOutAnswers(prev => [
+        ...prev,
+        {
+          questionId: currentQ.id,
+          userAnswer: selectedOption || writtenInput,
+        },
+      ]);
     }
 
     setIsCorrect(correct);
@@ -338,24 +474,33 @@ export default function LessonScreen() {
       addXP(10);
     } else {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      const hasLivesRemaining = loseLife();
-      if (!hasLivesRemaining) {
-        setShowNoLivesModal(true);
+      if (!wrongFirstTryIds.includes(currentQ.id)) {
+        setWrongFirstTryIds(prev => [...prev, currentQ.id]);
+      }
+      if (!isTestOutMode && !requeuedIds.includes(currentQ.id)) {
+        setRequeuedIds(prev => [...prev, currentQ.id]);
+        setSessionQuestions(prev => [...prev, currentQ]);
+      }
+      if (!isProtectedZone && !isTestOutMode) {
+        const hasLivesRemaining = loseLife();
+        if (!hasLivesRemaining) {
+          setShowNoLivesModal(true);
+        }
       }
     }
   };
 
-  const handleNextQuestion = () => {
-    if (lives.currentLives <= 0) {
+  const handleNextQuestion = async () => {
+    if (!isProtectedZone && !isTestOutMode && lives.currentLives <= 0) {
       setShowNoLivesModal(true);
       return;
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setShowQuickRule(false);
 
-    // Verificar si hay una explicación MID_CHECKPOINT para el siguiente índice válido
     const nextIdx = questionIdx + 1;
     const checkpointExp =
-      nextIdx < currentQuestions.length
+      !isTestOutMode && !isFastPace && nextIdx < baseQuestionCount
         ? (activeSublesson.explanations || []).find(
             e => e.placement === 'MID_CHECKPOINT' && (e.triggerQuestionIndex ?? 1) === nextIdx
           )
@@ -368,6 +513,7 @@ export default function LessonScreen() {
       setIsAnswered(false);
       setSelectedOption(null);
       setWrittenInput('');
+      setMatchPairHadMistake(false);
       return;
     }
 
@@ -376,18 +522,46 @@ export default function LessonScreen() {
       setIsAnswered(false);
       setSelectedOption(null);
       setWrittenInput('');
-    } else {
-      // Verificar si hay una explicación FINAL_SUMMARY antes de completar
-      const summaryExp = (activeSublesson.explanations || []).find(e => e.placement === 'FINAL_SUMMARY');
-      if (summaryExp) {
-        setCurrentExplanation(summaryExp);
-        setLessonPhase('SUMMARY');
-      } else {
-        const { xpEarned } = completeSublesson(node.id, activeSublesson.id, 100);
-        if (xpEarned > 0) addXP(xpEarned);
-        registerDailyActivity('LESSON');
-        setLessonPhase('COMPLETE');
+      setMatchPairHadMistake(false);
+      return;
+    }
+
+    const computedScore = baseQuestionCount > 0
+      ? Math.max(0, Math.round(((baseQuestionCount - wrongFirstTryIds.length) / baseQuestionCount) * 100))
+      : 100;
+    setFinalScore(computedScore);
+
+    if (isTestOutMode) {
+      let passed = computedScore >= 80;
+      let unlockedIds: string[] = [];
+      try {
+        const res = await roadmapApiService.submitNodeTestOut(node.id, testOutAnswers, computedScore);
+        passed = res.passed;
+        unlockedIds = res.unlockedNextNodes;
+        setFinalScore(res.score);
+      } catch {
+        // fallback local score
       }
+      setTestOutPassed(passed);
+      if (passed) {
+        passNodeTestOut(node.id, unlockedIds);
+        registerDailyActivity('LESSON');
+      }
+      setLessonPhase('COMPLETE');
+      return;
+    }
+
+    const summaryExp = !isFastPace
+      ? (activeSublesson.explanations || []).find(e => e.placement === 'FINAL_SUMMARY')
+      : undefined;
+    if (summaryExp) {
+      setCurrentExplanation(summaryExp);
+      setLessonPhase('SUMMARY');
+    } else {
+      const { xpEarned } = completeSublesson(node.id, activeSublesson.id, computedScore);
+      if (xpEarned > 0) addXP(xpEarned);
+      registerDailyActivity('LESSON');
+      setLessonPhase('COMPLETE');
     }
   };
 
@@ -436,13 +610,22 @@ export default function LessonScreen() {
             ]}
           />
         </View>
+        {introTheory && (
+          <TouchableOpacity
+            onPress={() => setShowQuickRule(prev => !prev)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FFF8E1', borderWidth: 1, borderColor: '#1C1B1B', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}
+          >
+            <Lightbulb size={13} color="#765A00" />
+            <Text style={{ fontSize: 11, fontWeight: '900', color: '#1C1B1B' }}>Regla</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           style={styles.livesBadge}
           onPress={() => setShowNoLivesModal(true)}
           activeOpacity={0.7}
         >
           <Heart size={16} color="#EF4444" fill={lives.currentLives > 0 ? "#EF4444" : "transparent"} />
-          <Text style={styles.livesText}>{lives.currentLives}</Text>
+          <Text style={styles.livesText}>{isProtectedZone ? '∞' : lives.currentLives}</Text>
         </TouchableOpacity>
       </View>
 
@@ -451,13 +634,46 @@ export default function LessonScreen() {
           contentContainerStyle={[styles.questionContent, { paddingBottom: 110 + bottomPadding }]}
           showsVerticalScrollIndicator={false}
         >
+          {(isTestOutMode || isCurrentRetry) && (
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+              {isTestOutMode && (
+                <Text style={{ backgroundColor: '#1C1B1B', color: '#E8B400', fontSize: 10, fontWeight: '900', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
+                  ⚡ TEST-OUT (MÍN. 80%)
+                </Text>
+              )}
+              {isCurrentRetry && (
+                <Text style={{ backgroundColor: '#FEF3C7', color: '#92400E', fontSize: 10, fontWeight: '900', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
+                  🔄 REPASO DE ERROR ANTERIOR
+                </Text>
+              )}
+            </View>
+          )}
+
+          {showQuickRule && introTheory && (
+            <View style={{ backgroundColor: '#FFF8E1', borderWidth: 2, borderColor: '#1C1B1B', borderRadius: 10, padding: 12, marginBottom: 14, gap: 6 }}>
+              <Text style={{ fontSize: 12, fontWeight: '900', color: '#1C1B1B' }}>💡 {introTheory.title}</Text>
+              <Text style={{ fontSize: 12, color: '#1A1A1A' }}>{introTheory.summaryShort || introTheory.conceptBreakdown}</Text>
+              {introTheory.grammarFormula && (
+                <Text style={{ fontSize: 11, fontWeight: '700', backgroundColor: '#FFFFFF', padding: 6 }}>{introTheory.grammarFormula}</Text>
+              )}
+            </View>
+          )}
+
           {/* 1. MATCH PAIRS (EMPAREJAR PAREJAS) */}
           {currentQ.type === 'MATCH_PAIRS' && (
             <MatchPairsQuestion
               key={currentQ.id}
               prompt={currentQ.prompt}
               pairs={currentQ.options || currentQ.correctAnswer || {}}
+              onMistake={() => setMatchPairHadMistake(true)}
               onComplete={(isDone) => {
+                const noMistakes = isDone && !matchPairHadMistake;
+                if (!noMistakes && !wrongFirstTryIds.includes(currentQ.id)) {
+                  setWrongFirstTryIds(prev => [...prev, currentQ.id]);
+                }
+                if (isTestOutMode) {
+                  setTestOutAnswers(prev => [...prev, { questionId: currentQ.id, userAnswer: 'PAIRS_COMPLETED' }]);
+                }
                 setIsCorrect(isDone);
                 setIsAnswered(true);
                 if (isDone) addXP(10);
@@ -493,7 +709,20 @@ export default function LessonScreen() {
             />
           )}
 
-          {/* 4. SENTENCE WRITING (CONSTRUCCIÓN DE ORACIONES) */}
+          {/* 4. WORD BANK & SENTENCE WRITING */}
+          {currentQ.type === 'WORD_BANK' && (
+            <WordBankQuestion
+              key={currentQ.id}
+              prompt={currentQ.prompt}
+              contextText={currentQ.contextText}
+              tokens={Array.isArray(currentQ.options?.tokens) ? currentQ.options.tokens : String(currentQ.correctAnswer ?? '').split(' ')}
+              distractors={Array.isArray(currentQ.options?.distractors) ? currentQ.options.distractors : []}
+              value={writtenInput}
+              onChangeValue={setWrittenInput}
+              disabled={isAnswered}
+            />
+          )}
+
           {currentQ.type === 'SENTENCE_WRITING' && (
             <SentenceWritingQuestion
               key={currentQ.id}

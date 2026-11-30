@@ -15,6 +15,7 @@ interface MatchPairsQuestionProps {
   prompt: string;
   pairs: Record<string, string> | { pairs?: { en: string; es: string }[] } | { en: string; es: string }[] | any;
   onComplete: (isCorrect: boolean) => void;
+  onMistake?: () => void;
   disabled?: boolean;
 }
 
@@ -22,6 +23,7 @@ export const MatchPairsQuestion: React.FC<MatchPairsQuestionProps> = ({
   prompt,
   pairs: rawPairs,
   onComplete,
+  onMistake,
   disabled = false,
 }) => {
   const pairs: Record<string, string> = React.useMemo(() => {
@@ -109,6 +111,7 @@ export const MatchPairsQuestion: React.FC<MatchPairsQuestionProps> = ({
       }
     } else {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      onMistake?.();
       setErrorPair({ left, right });
       setTimeout(() => {
         setSelectedLeft(null);

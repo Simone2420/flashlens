@@ -70,6 +70,10 @@ export default function RoadmapScreen() {
 
   const handleSelectNode = (node: RoadmapNode) => {
     selectNode(node.id);
+    if (node.status === 'LOCKED') {
+      router.push(`/lesson/${node.id}?testout=1` as any);
+      return;
+    }
     router.push(`/lesson/${node.id}` as any);
   };
 
@@ -156,7 +160,7 @@ export default function RoadmapScreen() {
             <Sparkles size={20} color="#503C00" />
           </View>
           <View style={styles.diagBannerText}>
-            <Text style={styles.diagBannerTitle}>Prueba Diagnóstica Oficial (25 Preguntas)</Text>
+            <Text style={styles.diagBannerTitle}>Prueba Diagnóstica Adaptativa (18 Preguntas)</Text>
             <Text style={styles.diagBannerSubtitle}>
               Nivel actual: <Text style={styles.boldPill}>{profile.diagnosedLevel}</Text> • Ritmo:{' '}
               <Text style={styles.boldPill}>{formatPace(profile.learningPace)}</Text>

@@ -102,10 +102,32 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
         </Text>
       )}
 
+      {/* Enfoque Inductivo (SLOW/MEDIUM): ejemplos con audio ANTES de la fórmula */}
+      {isIntro && learningPace !== 'FAST' && explanation.contrastExamples && explanation.contrastExamples.length > 0 && (
+        <View style={styles.contrastSection}>
+          <Text style={styles.contrastSectionTitle}>ESCUCHA LOS EJEMPLOS PRIMERO:</Text>
+          {explanation.contrastExamples.map((ex, idx) => (
+            <View key={idx} style={styles.contrastCard}>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => handleSpeak(ex.en)}
+                style={styles.speakPhraseBtn}
+              >
+                <Volume2 size={16} color="#0284C7" />
+                <Text style={styles.contrastEnText}>{ex.en}</Text>
+              </TouchableOpacity>
+              <Text style={styles.contrastEsText}>➔ {ex.es}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
       {/* 3. CHECKPOINT 1 (INTRO): FÓRMULA / SINTAXIS Y MICRO-DIÁLOGO */}
       {isIntro && (
         <>
-          <Text style={styles.exampleHeaderLabel}>Fórmula & Escenario en Acción:</Text>
+          <Text style={styles.exampleHeaderLabel}>
+            {learningPace === 'FAST' ? '⚡ Regla rápida:' : 'Fórmula & Escenario en Acción:'}
+          </Text>
 
           <View style={styles.codeSnippetCard}>
             <View style={styles.codeTabHeader}>
@@ -207,8 +229,8 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
         </View>
       )}
 
-      {/* 6. EJEMPLOS EN CONTEXTO CON AUDIO (Común a checkpoints si existen) */}
-      {explanation.contrastExamples && explanation.contrastExamples.length > 0 && (
+      {/* 6. EJEMPLOS EN CONTEXTO CON AUDIO */}
+      {!(isIntro && learningPace !== 'FAST') && explanation.contrastExamples && explanation.contrastExamples.length > 0 && (
         <View style={styles.contrastSection}>
           <Text style={styles.contrastSectionTitle}>EJEMPLO REPRESENTATIVO:</Text>
           {explanation.contrastExamples.map((ex, idx) => (
