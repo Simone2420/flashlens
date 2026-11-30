@@ -19,7 +19,13 @@ interface RoadmapState {
   getNodeById: (nodeId: string) => RoadmapNode | undefined;
   isNodeCompleted: (nodeId: string) => boolean;
   getVisibleSublessons: (nodeId: string, pace: LearningPace) => Sublesson[];
-  completeSublesson: (nodeId: string, sublessonId: string, score: number) => { xpEarned: number; nodeCompleted: boolean };
+  completeSublesson: (
+    nodeId: string,
+    sublessonId: string,
+    score: number,
+    wrongQuestionIds?: string[],
+    totalQuestions?: number
+  ) => { xpEarned: number; nodeCompleted: boolean };
   passNodeTestOut: (nodeId: string, unlockedIds?: string[]) => void;
   recalculatePaceTransition: (newPace: LearningPace) => void;
   applyDiagnosticLevel: (level: CEFRLevel, unlockedFromApi?: string[]) => void;
@@ -79,26 +85,24 @@ export const useRoadmapStore = create<RoadmapState>()(
         return node?.status === 'COMPLETED';
       },
 
-      getVisibleSublessons: (nodeId: string, pace: LearningPace) => {
+      getVisibleSublessons: (nodeId: string, _pace: LearningPace) => {
         const node = get().nodes.find(n => n.id === nodeId);
         if (!node || !node.sublessons) return [];
-
-        let allowedTiers: string[] = ['ALL'];
-        if (pace === 'MEDIUM') {
-          allowedTiers = ['ALL', 'MEDIUM_PLUS'];
-        } else if (pace === 'SLOW') {
-          allowedTiers = ['ALL', 'MEDIUM_PLUS', 'SLOW_REINFORCEMENT'];
-        }
-
-        const filtered = node.sublessons.filter(sub => allowedTiers.includes(sub.paceTier));
-        // Respaldo defensivo v1.0: nunca dejar un nodo vacío si el ritmo seleccionado no tiene variantes propias
-        return filtered.length > 0 ? filtered : node.sublessons;
+        // En v1.1 ningún ritmo trunca sublecciones: el refuerzo es aditivo (Repaso Inteligente)
+        return [...node.sublessons].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
       },
 
-      completeSublesson: (nodeId: string, sublessonId: string, score: number) => {
-        // Sincronizar progreso y desbloqueo DAG con el backend en TiDB Cloud
+      completeSublesson: (
+        nodeId: string,
+        sublessonId: string,
+        score: number,
+        wrongQuestionIds: string[] = [],
+        totalQuestions: number = 5
+      ) => {
+        // Sincronizar progreso, banco de errores y desbloqueo DAG con el backend en TiDB Cloud
+        const correctCount = Math.max(0, totalQuestions - wrongQuestionIds.length);
         roadmapApiService
-          .submitSublesson(sublessonId, score)
+          .submitSublesson(sublessonId, score, correctCount, totalQuestions, wrongQuestionIds)
           .then(() => {
             get().fetchTreeFromApi().catch(() => {});
             get().fetchNodeSublessons(nodeId).catch(() => {});

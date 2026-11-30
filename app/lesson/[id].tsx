@@ -21,12 +21,13 @@ import {
   ShieldCheck,
   Zap,
   Lightbulb,
+  RotateCcw,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { COLORS, SPACING, SHADOWS, BORDER_RADIUS } from '../../src/constants/theme';
 import { useRoadmapStore } from '../../src/store/useRoadmapStore';
 import { useUserStore } from '../../src/store/useUserStore';
-import { roadmapApiService } from '../../src/services/api';
+import { roadmapApiService, MistakeReviewSubmitResponse } from '../../src/services/api';
 import { Sublesson, SublessonQuestionItem, SublessonExplanation } from '../../src/types';
 
 // Componentes especializados
@@ -45,25 +46,25 @@ import { formatPace } from '../../src/constants/labels';
 type LessonPhase = 'SUBLESSON_PICKER' | 'THEORY' | 'QUESTION' | 'CHECKPOINT' | 'SUMMARY' | 'COMPLETE';
 
 export default function LessonScreen() {
-  const { id, testout } = useLocalSearchParams<{ id: string; testout?: string }>();
+  const { id, testout, review } = useLocalSearchParams<{ id: string; testout?: string; review?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const { getNodeById, getVisibleSublessons, completeSublesson, passNodeTestOut, fetchNodeSublessons } = useRoadmapStore();
   const { profile, lives, loseLife, addXP, registerDailyActivity } = useUserStore();
-  const node = getNodeById(id || '');
-  const visibleSublessons = id ? getVisibleSublessons(id, profile.learningPace) : [];
+  const node = id === 'mistakes' ? undefined : getNodeById(id || '');
+  const visibleSublessons = id && id !== 'mistakes' ? getVisibleSublessons(id, profile.learningPace) : [];
   const hasCachedSublessons = visibleSublessons.length > 0;
   const topPadding = Math.max(insets.top, Platform.OS === 'android' ? 24 : 12);
   const bottomPadding = Math.max(insets.bottom, 16);
   const isProtectedZone = id === 'a1_node_1' || id === 'a1_node_2';
   const isFastPace = profile.learningPace === 'FAST';
 
-  const [loadingSublessons, setLoadingSublessons] = useState(!hasCachedSublessons);
+  const [loadingSublessons, setLoadingSublessons] = useState(id !== 'mistakes' && !hasCachedSublessons);
 
   useEffect(() => {
     let active = true;
-    if (id) {
+    if (id && id !== 'mistakes') {
       if (!hasCachedSublessons) {
         setLoadingSublessons(true);
       }
@@ -95,11 +96,66 @@ export default function LessonScreen() {
   const [testOutAnswers, setTestOutAnswers] = useState<{ questionId: string; userAnswer: any }[]>([]);
   const [testOutPassed, setTestOutPassed] = useState<boolean | null>(null);
 
+  const [isReviewMode, setIsReviewMode] = useState(false);
+  const [reviewAnswers, setReviewAnswers] = useState<{ questionId: string; userAnswer?: any; isCorrect?: boolean }[]>([]);
+  const [reviewResult, setReviewResult] = useState<MistakeReviewSubmitResponse | null>(null);
+  const [reviewEmpty, setReviewEmpty] = useState(false);
+  const [loadingReview, setLoadingReview] = useState(false);
+
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [writtenInput, setWrittenInput] = useState('');
   const [isAnswered, setIsAnswered] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
   const [showNoLivesModal, setShowNoLivesModal] = useState(false);
+
+  const startMistakeReviewFlow = async (targetNodeId?: string) => {
+    setLoadingReview(true);
+    try {
+      let picked: SublessonQuestionItem[] = [];
+      try {
+        const res = await roadmapApiService.getMistakeReview(targetNodeId, 8);
+        picked = res.questions || [];
+      } catch {
+        picked = [];
+      }
+      setIsTestOutMode(false);
+      setIsReviewMode(true);
+      setReviewAnswers([]);
+      setReviewResult(null);
+      setActiveSublesson({
+        id: `review-${targetNodeId || 'all'}`,
+        nodeId: targetNodeId || 'mistakes',
+        title: node ? `Repaso: ${node.title}` : 'Repaso Inteligente Global',
+        orderIndex: 0,
+        paceTier: 'ALL',
+        xpReward: 20,
+        isCompleted: false,
+        score: 0,
+        questions: picked,
+      });
+      if (picked.length === 0) {
+        setReviewEmpty(true);
+        setSessionQuestions([]);
+        setBaseQuestionCount(0);
+        setLessonPhase('COMPLETE');
+        return;
+      }
+      setReviewEmpty(false);
+      setSessionQuestions(picked);
+      setBaseQuestionCount(picked.length);
+      setWrongFirstTryIds([]);
+      setRequeuedIds([]);
+      setMatchPairHadMistake(false);
+      setQuestionIdx(0);
+      setIsAnswered(false);
+      setSelectedOption(null);
+      setWrittenInput('');
+      setShowQuickRule(false);
+      setLessonPhase('QUESTION');
+    } finally {
+      setLoadingReview(false);
+    }
+  };
 
   const startTestOutFlow = async () => {
     if (!node) return;
@@ -143,25 +199,31 @@ export default function LessonScreen() {
   };
 
   useEffect(() => {
+    if (id === 'mistakes' || review === '1') {
+      if (lessonPhase === 'SUBLESSON_PICKER' && !isReviewMode) {
+        startMistakeReviewFlow(id === 'mistakes' ? undefined : id);
+      }
+      return;
+    }
     if (testout === '1' && node && lessonPhase === 'SUBLESSON_PICKER' && !isTestOutMode) {
       startTestOutFlow();
     }
-  }, [testout, node?.id]);
+  }, [testout, review, node?.id, id]);
 
-  if (loadingSublessons) {
+  if (loadingSublessons || loadingReview) {
     return (
       <View style={[styles.safeArea, { paddingTop: topPadding, paddingBottom: bottomPadding }]}>
         <View style={styles.emptyContainer}>
           <ActivityIndicator size="large" color="#E8B400" />
           <Text style={[styles.completedSubMeta, { marginTop: 12 }]}>
-            Sincronizando lecciones desde la nube...
+            {loadingReview ? 'Preparando Repaso Inteligente...' : 'Sincronizando lecciones desde la nube...'}
           </Text>
         </View>
       </View>
     );
   }
 
-  if (!node) {
+  if (!node && !isReviewMode && id !== 'mistakes') {
     return (
       <View style={[styles.safeArea, { paddingTop: topPadding, paddingBottom: bottomPadding }]}>
         <View style={styles.emptyContainer}>
@@ -176,6 +238,8 @@ export default function LessonScreen() {
 
   // 1. SELECCIÓN DE SUBLECCIONES DEL NODO
   if (lessonPhase === 'SUBLESSON_PICKER' || !activeSublesson) {
+    if (!node) return null;
+    const pendingMistakes = node.pendingMistakesCount || 0;
     return (
       <View style={[styles.safeArea, { paddingTop: topPadding }]}>
         <View style={styles.header}>
@@ -204,7 +268,7 @@ export default function LessonScreen() {
             <Text style={styles.nodeIntroDesc}>{node.description}</Text>
             <View style={styles.paceTag}>
               <Text style={styles.paceTagText}>
-                Mostrando {visibleSublessons.length} prácticas adaptadas a tu ritmo ({formatPace(profile.learningPace)})
+                {visibleSublessons.length} sublecciones completas • Ritmo: {formatPace(profile.learningPace)}
               </Text>
             </View>
             {isProtectedZone && (
@@ -214,6 +278,38 @@ export default function LessonScreen() {
               </View>
             )}
           </View>
+
+          {pendingMistakes > 0 && (
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={() => startMistakeReviewFlow(node.id)}
+              style={{
+                backgroundColor: '#FEF2F2',
+                borderWidth: 2,
+                borderColor: '#EF4444',
+                borderRadius: 12,
+                padding: 12,
+                marginBottom: 12,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                <RotateCcw size={18} color="#991B1B" />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '900', color: '#7F1D1D' }}>
+                    Repasar errores de este tema ({pendingMistakes})
+                  </Text>
+                  <Text style={{ fontSize: 11, color: '#991B1B' }}>
+                    Práctica adaptativa sin perder vidas para reforzar lo que fallaste.
+                  </Text>
+                </View>
+              </View>
+              <ArrowRight size={16} color="#991B1B" />
+            </TouchableOpacity>
+          )}
 
           {node.status !== 'COMPLETED' && (
             <TouchableOpacity
@@ -357,12 +453,12 @@ export default function LessonScreen() {
           onContinue={() => {
             if (lessonPhase === 'THEORY' || lessonPhase === 'CHECKPOINT') {
               setLessonPhase('QUESTION');
-            } else if (lessonPhase === 'SUMMARY') {
+            } else if (lessonPhase === 'SUMMARY' && node) {
               const computedScore = baseQuestionCount > 0
                 ? Math.max(0, Math.round(((baseQuestionCount - wrongFirstTryIds.length) / baseQuestionCount) * 100))
                 : 100;
               setFinalScore(computedScore);
-              const { xpEarned } = completeSublesson(node.id, activeSublesson.id, computedScore);
+              const { xpEarned } = completeSublesson(node.id, activeSublesson.id, computedScore, wrongFirstTryIds, baseQuestionCount);
               if (xpEarned > 0) addXP(xpEarned);
               registerDailyActivity('LESSON');
               setLessonPhase('COMPLETE');
@@ -380,6 +476,53 @@ export default function LessonScreen() {
 
   // 3. FASE DE FINALIZACIÓN Y RECOMPENSA DE XP
   if (lessonPhase === 'COMPLETE') {
+    if (isReviewMode) {
+      const revCorrect = reviewResult?.correctCount ?? Math.max(0, baseQuestionCount - wrongFirstTryIds.length);
+      const revTotal = reviewResult?.reviewedCount ?? baseQuestionCount;
+      const revMastered = reviewResult?.masteredCount ?? revCorrect;
+      const revXp = reviewResult?.xpEarned ?? Math.max(5, revCorrect * 5);
+      return (
+        <View style={[styles.safeArea, { paddingTop: topPadding }]}>
+          <View style={[styles.completedSublessonBox, { paddingBottom: bottomPadding + 20 }]}>
+            <RotateCcw size={60} color="#16A34A" />
+            <Text style={styles.completedSubTitle}>
+              {reviewEmpty ? '¡Sin errores pendientes!' : '¡Repaso Completado!'}
+            </Text>
+            <Text style={styles.completedSubMeta}>
+              {reviewEmpty
+                ? 'Tus puntos débiles están al día. Sigue avanzando en el roadmap.'
+                : `Acertaste ${revCorrect} de ${revTotal} preguntas y dominaste ${revMastered}.`}
+            </Text>
+            {!reviewEmpty && (
+              <View style={styles.xpRewardPill}>
+                <Text style={styles.xpRewardText}>
+                  +{revXp} XP{reviewResult?.lifeRestored ? ' • ❤️ +1 Vida' : ''}
+                </Text>
+              </View>
+            )}
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                if (id === 'mistakes' || !node) {
+                  router.back();
+                  return;
+                }
+                setLessonPhase('SUBLESSON_PICKER');
+                setIsReviewMode(false);
+                setActiveSublesson(null);
+              }}
+              style={styles.finishSublessonBtn}
+            >
+              <Text style={styles.finishSublessonBtnText}>
+                {id === 'mistakes' || !node ? 'VOLVER AL ROADMAP' : 'CONTINUAR'}
+              </Text>
+              <ArrowRight size={18} color="#1C1B1B" />
+            </TouchableOpacity>
+          </View>
+        </View>
+      );
+    }
     const failedTestOut = isTestOutMode && testOutPassed === false;
     return (
       <View style={[styles.safeArea, { paddingTop: topPadding }]}>
@@ -466,6 +609,17 @@ export default function LessonScreen() {
       ]);
     }
 
+    if (isReviewMode) {
+      setReviewAnswers(prev => [
+        ...prev,
+        {
+          questionId: currentQ.id,
+          userAnswer: selectedOption || writtenInput,
+          isCorrect: correct,
+        },
+      ]);
+    }
+
     setIsCorrect(correct);
     setIsAnswered(true);
 
@@ -477,11 +631,11 @@ export default function LessonScreen() {
       if (!wrongFirstTryIds.includes(currentQ.id)) {
         setWrongFirstTryIds(prev => [...prev, currentQ.id]);
       }
-      if (!isTestOutMode && !requeuedIds.includes(currentQ.id)) {
+      if (!isTestOutMode && !isReviewMode && !requeuedIds.includes(currentQ.id)) {
         setRequeuedIds(prev => [...prev, currentQ.id]);
         setSessionQuestions(prev => [...prev, currentQ]);
       }
-      if (!isProtectedZone && !isTestOutMode) {
+      if (!isProtectedZone && !isTestOutMode && !isReviewMode) {
         const hasLivesRemaining = loseLife();
         if (!hasLivesRemaining) {
           setShowNoLivesModal(true);
@@ -491,7 +645,7 @@ export default function LessonScreen() {
   };
 
   const handleNextQuestion = async () => {
-    if (!isProtectedZone && !isTestOutMode && lives.currentLives <= 0) {
+    if (!isProtectedZone && !isTestOutMode && !isReviewMode && lives.currentLives <= 0) {
       setShowNoLivesModal(true);
       return;
     }
@@ -500,7 +654,7 @@ export default function LessonScreen() {
 
     const nextIdx = questionIdx + 1;
     const checkpointExp =
-      !isTestOutMode && !isFastPace && nextIdx < baseQuestionCount
+      !isTestOutMode && !isReviewMode && !isFastPace && nextIdx < baseQuestionCount
         ? (activeSublesson.explanations || []).find(
             e => e.placement === 'MID_CHECKPOINT' && (e.triggerQuestionIndex ?? 1) === nextIdx
           )
@@ -531,7 +685,23 @@ export default function LessonScreen() {
       : 100;
     setFinalScore(computedScore);
 
-    if (isTestOutMode) {
+    if (isReviewMode) {
+      if (reviewAnswers.length > 0) {
+        try {
+          const res = await roadmapApiService.submitMistakeReview(reviewAnswers);
+          setReviewResult(res);
+          useRoadmapStore.getState().fetchTreeFromApi().catch(() => {});
+          useUserStore.getState().syncWithBackend().catch(() => {});
+        } catch {
+          // fallback local summary
+        }
+      }
+      registerDailyActivity('LESSON');
+      setLessonPhase('COMPLETE');
+      return;
+    }
+
+    if (isTestOutMode && node) {
       let passed = computedScore >= 80;
       let unlockedIds: string[] = [];
       try {
@@ -557,8 +727,8 @@ export default function LessonScreen() {
     if (summaryExp) {
       setCurrentExplanation(summaryExp);
       setLessonPhase('SUMMARY');
-    } else {
-      const { xpEarned } = completeSublesson(node.id, activeSublesson.id, computedScore);
+    } else if (node) {
+      const { xpEarned } = completeSublesson(node.id, activeSublesson.id, computedScore, wrongFirstTryIds, baseQuestionCount);
       if (xpEarned > 0) addXP(xpEarned);
       registerDailyActivity('LESSON');
       setLessonPhase('COMPLETE');
@@ -595,6 +765,12 @@ export default function LessonScreen() {
       <View style={styles.header}>
         <TouchableOpacity
           onPress={() => {
+            if (isReviewMode && id === 'mistakes') {
+              router.back();
+              return;
+            }
+            setIsReviewMode(false);
+            setIsTestOutMode(false);
             setLessonPhase('SUBLESSON_PICKER');
             setActiveSublesson(null);
           }}
@@ -610,13 +786,15 @@ export default function LessonScreen() {
             ]}
           />
         </View>
-        {introTheory && (
+        {(introTheory || (isReviewMode && currentQ?.explanation)) && (
           <TouchableOpacity
             onPress={() => setShowQuickRule(prev => !prev)}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FFF8E1', borderWidth: 1, borderColor: '#1C1B1B', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}
           >
             <Lightbulb size={13} color="#765A00" />
-            <Text style={{ fontSize: 11, fontWeight: '900', color: '#1C1B1B' }}>Regla</Text>
+            <Text style={{ fontSize: 11, fontWeight: '900', color: '#1C1B1B' }}>
+              {isReviewMode ? 'Pista' : 'Regla'}
+            </Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity
@@ -625,7 +803,7 @@ export default function LessonScreen() {
           activeOpacity={0.7}
         >
           <Heart size={16} color="#EF4444" fill={lives.currentLives > 0 ? "#EF4444" : "transparent"} />
-          <Text style={styles.livesText}>{isProtectedZone ? '∞' : lives.currentLives}</Text>
+          <Text style={styles.livesText}>{isProtectedZone || isReviewMode ? '∞' : lives.currentLives}</Text>
         </TouchableOpacity>
       </View>
 
@@ -634,11 +812,16 @@ export default function LessonScreen() {
           contentContainerStyle={[styles.questionContent, { paddingBottom: 110 + bottomPadding }]}
           showsVerticalScrollIndicator={false}
         >
-          {(isTestOutMode || isCurrentRetry) && (
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+          {(isTestOutMode || isCurrentRetry || isReviewMode) && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
               {isTestOutMode && (
                 <Text style={{ backgroundColor: '#1C1B1B', color: '#E8B400', fontSize: 10, fontWeight: '900', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
                   ⚡ TEST-OUT (MÍN. 80%)
+                </Text>
+              )}
+              {isReviewMode && (
+                <Text style={{ backgroundColor: '#FEE2E2', color: '#991B1B', fontSize: 10, fontWeight: '900', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
+                  🎯 REPASO INTELIGENTE{currentQ.nodeTitle ? ` • ${currentQ.nodeTitle}` : ''}
                 </Text>
               )}
               {isCurrentRetry && (
@@ -649,11 +832,15 @@ export default function LessonScreen() {
             </View>
           )}
 
-          {showQuickRule && introTheory && (
+          {showQuickRule && (introTheory || (isReviewMode && currentQ.explanation)) && (
             <View style={{ backgroundColor: '#FFF8E1', borderWidth: 2, borderColor: '#1C1B1B', borderRadius: 10, padding: 12, marginBottom: 14, gap: 6 }}>
-              <Text style={{ fontSize: 12, fontWeight: '900', color: '#1C1B1B' }}>💡 {introTheory.title}</Text>
-              <Text style={{ fontSize: 12, color: '#1A1A1A' }}>{introTheory.summaryShort || introTheory.conceptBreakdown}</Text>
-              {introTheory.grammarFormula && (
+              <Text style={{ fontSize: 12, fontWeight: '900', color: '#1C1B1B' }}>
+                💡 {introTheory ? introTheory.title : 'Pista de Repaso'}
+              </Text>
+              <Text style={{ fontSize: 12, color: '#1A1A1A' }}>
+                {introTheory ? introTheory.summaryShort || introTheory.conceptBreakdown : currentQ.explanation}
+              </Text>
+              {introTheory?.grammarFormula && (
                 <Text style={{ fontSize: 11, fontWeight: '700', backgroundColor: '#FFFFFF', padding: 6 }}>{introTheory.grammarFormula}</Text>
               )}
             </View>
@@ -673,6 +860,12 @@ export default function LessonScreen() {
                 }
                 if (isTestOutMode) {
                   setTestOutAnswers(prev => [...prev, { questionId: currentQ.id, userAnswer: 'PAIRS_COMPLETED' }]);
+                }
+                if (isReviewMode) {
+                  setReviewAnswers(prev => [
+                    ...prev,
+                    { questionId: currentQ.id, userAnswer: noMistakes ? 'PAIRS_COMPLETED' : '', isCorrect: noMistakes },
+                  ]);
                 }
                 setIsCorrect(isDone);
                 setIsAnswered(true);
@@ -710,12 +903,19 @@ export default function LessonScreen() {
           )}
 
           {/* 4. WORD BANK & SENTENCE WRITING */}
-          {currentQ.type === 'WORD_BANK' && (
+          {(currentQ.type === 'WORD_BANK' ||
+            (currentQ.type === 'SENTENCE_WRITING' && currentQ.scaffoldWordBank && Array.isArray(currentQ.options))) && (
             <WordBankQuestion
               key={currentQ.id}
               prompt={currentQ.prompt}
               contextText={currentQ.contextText}
-              tokens={Array.isArray(currentQ.options?.tokens) ? currentQ.options.tokens : String(currentQ.correctAnswer ?? '').split(' ')}
+              tokens={
+                Array.isArray(currentQ.options)
+                  ? currentQ.options
+                  : Array.isArray(currentQ.options?.tokens)
+                  ? currentQ.options.tokens
+                  : String(currentQ.correctAnswer ?? '').split(' ')
+              }
               distractors={Array.isArray(currentQ.options?.distractors) ? currentQ.options.distractors : []}
               value={writtenInput}
               onChangeValue={setWrittenInput}
@@ -723,7 +923,7 @@ export default function LessonScreen() {
             />
           )}
 
-          {currentQ.type === 'SENTENCE_WRITING' && (
+          {currentQ.type === 'SENTENCE_WRITING' && !(currentQ.scaffoldWordBank && Array.isArray(currentQ.options)) && (
             <SentenceWritingQuestion
               key={currentQ.id}
               prompt={currentQ.prompt}

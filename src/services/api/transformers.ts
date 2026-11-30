@@ -159,6 +159,7 @@ export function transformRoadmapNodeFromBackend(raw: any): RoadmapNode {
     prerequisites: Array.isArray(raw.prerequisites) ? raw.prerequisites : [],
     totalSublessons: Number(raw.total_sublessons ?? 0),
     completedSublessons: Number(raw.completed_sublessons ?? 0),
+    pendingMistakesCount: Number(raw.pending_mistakes_count ?? 0),
     sublessons: Array.isArray(raw.sublessons)
       ? raw.sublessons.map(transformSublessonFromBackend)
       : undefined,
@@ -180,6 +181,11 @@ export function transformQuestionFromBackend(raw: any): any {
     explanation: raw.explanation || undefined,
     cefrLevel: raw.cefr_level || raw.cefrLevel || 'A1',
     phoneticTarget: raw.phonetic_target ?? raw.phoneticTarget ?? undefined,
+    nodeId: raw.node_id ? String(raw.node_id) : undefined,
+    nodeTitle: raw.node_title ? String(raw.node_title) : undefined,
+    errorCount: raw.error_count !== undefined ? Number(raw.error_count) : undefined,
+    consecutiveCorrect: raw.consecutive_correct !== undefined ? Number(raw.consecutive_correct) : undefined,
+    scaffoldWordBank: Boolean(raw.scaffold_word_bank),
   };
 }
 

@@ -297,6 +297,11 @@ export interface SublessonQuestionItem {
   explanation?: string;
   cefrLevel: string;
   phoneticTarget?: string;
+  nodeId?: string;
+  nodeTitle?: string;
+  errorCount?: number;
+  consecutiveCorrect?: number;
+  scaffoldWordBank?: boolean;
 }
 
 export interface Sublesson {
@@ -326,6 +331,7 @@ export interface RoadmapNode {
   prerequisites: string[];
   totalSublessons: number;
   completedSublessons: number;
+  pendingMistakesCount?: number;
   sublessons?: Sublesson[];
 }
 

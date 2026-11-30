@@ -20,6 +20,7 @@ import {
   ChevronRight,
   Flame,
   Zap,
+  RotateCcw,
 } from 'lucide-react-native';
 import { COLORS, SPACING, SHADOWS, BORDER_RADIUS } from '../../src/constants/theme';
 import { Header } from '../../src/components/common/Header';
@@ -78,6 +79,7 @@ export default function RoadmapScreen() {
   };
 
   const completedNodesCount = nodes.filter((n) => n.status === 'COMPLETED').length;
+  const totalPendingMistakes = nodes.reduce((sum, n) => sum + (n.pendingMistakesCount || 0), 0);
 
   const onTreeLayout = (e: LayoutChangeEvent) => {
     const { width } = e.nativeEvent.layout;
@@ -168,6 +170,29 @@ export default function RoadmapScreen() {
           </View>
           <ChevronRight size={18} color="#765A00" />
         </TouchableOpacity>
+
+        {/* Banner de Repaso Inteligente (Banco de Errores) */}
+        {totalPendingMistakes > 0 && (
+          <TouchableOpacity
+            activeOpacity={0.88}
+            onPress={() => router.push('/lesson/mistakes?review=1' as any)}
+            style={styles.reviewBanner}
+          >
+            <View style={styles.reviewBannerIcon}>
+              <RotateCcw size={19} color="#991B1B" />
+            </View>
+            <View style={styles.diagBannerText}>
+              <Text style={styles.reviewBannerTitle}>
+                Repaso Inteligente ({totalPendingMistakes}{' '}
+                {totalPendingMistakes === 1 ? 'punto débil' : 'puntos débiles'})
+              </Text>
+              <Text style={styles.reviewBannerSubtitle}>
+                Refuerza lo que fallaste sin perder vidas y recupera +1 vida al completarlo.
+              </Text>
+            </View>
+            <ChevronRight size={18} color="#991B1B" />
+          </TouchableOpacity>
+        )}
 
         {/* Header Resumen del Árbol */}
         <View style={styles.roadmapHeader}>
@@ -523,6 +548,36 @@ const styles = StyleSheet.create({
   boldPill: {
     fontWeight: '800',
     color: '#503C00',
+  },
+  reviewBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#EF4444',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: SPACING.md,
+    ...SHADOWS.card,
+  },
+  reviewBannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  reviewBannerTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#7F1D1D',
+    marginBottom: 2,
+  },
+  reviewBannerSubtitle: {
+    fontSize: 11.5,
+    color: '#991B1B',
   },
   roadmapHeader: {
     flexDirection: 'row',

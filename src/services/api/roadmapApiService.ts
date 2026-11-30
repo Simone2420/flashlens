@@ -34,6 +34,21 @@ export interface NodeTestOutSubmitResponse {
   unlockedNextNodes: string[];
 }
 
+export interface MistakeReviewSessionResponse {
+  totalPending: number;
+  nodeId?: string;
+  questions: SublessonQuestionItem[];
+}
+
+export interface MistakeReviewSubmitResponse {
+  reviewedCount: number;
+  correctCount: number;
+  masteredCount: number;
+  remainingPending: number;
+  xpEarned: number;
+  lifeRestored: boolean;
+}
+
 class RoadmapApiService {
   /**
    * Obtiene el árbol completo de la ruta pedagógica DAG con estado de bloqueo y estrellas
@@ -81,12 +96,15 @@ class RoadmapApiService {
     sublessonId: string,
     score: number,
     correctCount: number = 0,
-    totalQuestions: number = 0
+    totalQuestions: number = 0,
+    wrongQuestionIds: string[] = []
   ): Promise<SubmitSublessonResult> {
+    const validWrongIds = wrongQuestionIds.filter(id => typeof id === 'string' && id.length > 20);
     const res = await apiClient.post(`/roadmap/sublessons/${sublessonId}/submit`, {
       score: Math.max(0, Math.min(100, score)),
       correct_answers_count: correctCount,
       total_questions: totalQuestions,
+      wrong_question_ids: validWrongIds,
     });
 
     return {
@@ -128,6 +146,38 @@ class RoadmapApiService {
       totalQuestions: Number(res?.total_questions ?? answers.length),
       xpEarned: Number(res?.xp_earned ?? 0),
       unlockedNextNodes: Array.isArray(res?.unlocked_next_nodes) ? res.unlocked_next_nodes : [],
+    };
+  }
+
+  public async getMistakeReview(nodeId?: string, limit: number = 8): Promise<MistakeReviewSessionResponse> {
+    const qs = new URLSearchParams();
+    if (nodeId) qs.set('node_id', nodeId);
+    qs.set('limit', String(limit));
+    const res = await apiClient.get(`/roadmap/review/mistakes?${qs.toString()}`);
+    return {
+      totalPending: Number(res?.total_pending ?? 0),
+      nodeId: res?.node_id || nodeId,
+      questions: Array.isArray(res?.questions) ? res.questions.map(transformQuestionFromBackend) : [],
+    };
+  }
+
+  public async submitMistakeReview(
+    answers: { questionId: string; userAnswer?: any; isCorrect?: boolean }[]
+  ): Promise<MistakeReviewSubmitResponse> {
+    const res = await apiClient.post('/roadmap/review/mistakes/submit', {
+      answers: answers.map(a => ({
+        question_id: a.questionId,
+        user_answer: a.userAnswer,
+        is_correct: a.isCorrect,
+      })),
+    });
+    return {
+      reviewedCount: Number(res?.reviewed_count ?? 0),
+      correctCount: Number(res?.correct_count ?? 0),
+      masteredCount: Number(res?.mastered_count ?? 0),
+      remainingPending: Number(res?.remaining_pending ?? 0),
+      xpEarned: Number(res?.xp_earned ?? 0),
+      lifeRestored: Boolean(res?.life_restored),
     };
   }
 }
