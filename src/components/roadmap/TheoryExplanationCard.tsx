@@ -56,10 +56,9 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
     ? explanation.grammarFormula.split(/ \| |\n/g)
     : [explanation.title];
 
-  // Obtiene la nota o error común principal
-  const mainPitfall = explanation.commonPitfalls && explanation.commonPitfalls.length > 0
-    ? explanation.commonPitfalls[0]
-    : null;
+  // Obtiene errores comunes
+  const pitfalls = explanation.commonPitfalls || [];
+  const mainPitfall = pitfalls.length > 0 ? pitfalls[0] : null;
 
   return (
     <ScrollView
@@ -83,7 +82,13 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
               <Zap size={13} color="#16A34A" />
             )}
             <Text style={styles.placementBadgeText}>
-              {isIntro ? '1. INTRO & ESCENARIO' : isCheckpoint ? '2. CHECKPOINT & PRONUNCIACIÓN' : '3. REGLA DE 5s & RESUMEN'}
+              {isIntro
+                ? learningPace === 'FAST'
+                  ? '⚡ INTRO + ERRORES COMUNES'
+                  : '1. INTRO & ESCENARIO'
+                : isCheckpoint
+                ? '2. CHECKPOINT & PRONUNCIACIÓN'
+                : '3. REGLA DE 5s & RESUMEN'}
             </Text>
           </View>
         </View>
@@ -166,39 +171,50 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
         </>
       )}
 
-      {/* 4. CHECKPOINT 2 (MID_CHECKPOINT): DON'T SAY ❌ VS SAY ✅ & GUÍA DE ARTICULACIÓN */}
-      {isCheckpoint && (
+      {/* 4. ERRORES COMUNES & ARTICULACIÓN (en checkpoint o combinado en intro intensivo/con errores) */}
+      {(isCheckpoint || (isIntro && (pitfalls.length > 0 || Boolean(explanation.deepDiveNotes)))) && (
         <View style={styles.checkpointSpecialSection}>
           {/* Tarjeta Don't Say vs Say */}
-          {mainPitfall && (
+          {pitfalls.length > 0 && (
             <View style={styles.contrastErrorCard}>
-              <Text style={styles.contrastErrorTitle}>⚠️ ERROR COMÚN DE HISPANOHABLANTES:</Text>
-              <View style={styles.dontSayBox}>
-                <View style={styles.dontSayRow}>
-                  <Text style={styles.dontSayLabel}>{"❌ Don't say:"}</Text>
-                  <Text style={styles.dontSayText}>{mainPitfall.wrongExample}</Text>
+              <Text style={styles.contrastErrorTitle}>⚠️ ERRORES COMUNES DE HISPANOHABLANTES:</Text>
+              {pitfalls.map((pitfall, idx) => (
+                <View key={idx} style={[styles.dontSayBox, idx > 0 && { marginTop: 8 }]}>
+                  {pitfall.wrongExample ? (
+                    <View style={styles.dontSayRow}>
+                      <Text style={styles.dontSayLabel}>{"❌ Don't say:"}</Text>
+                      <Text style={styles.dontSayText}>{pitfall.wrongExample}</Text>
+                    </View>
+                  ) : null}
+                  {pitfall.correctExample ? (
+                    <View style={styles.sayRow}>
+                      <Text style={styles.sayLabel}>✅ Say:</Text>
+                      <Text style={styles.sayText}>{pitfall.correctExample}</Text>
+                    </View>
+                  ) : null}
+                  {(pitfall.fastPill || pitfall.mediumExplanation) ? (
+                    <Text style={styles.l1ReasonText}>
+                      💡 <Text style={{ fontWeight: '800' }}>Por qué:</Text>{' '}
+                      {pitfall.fastPill || pitfall.mediumExplanation}
+                    </Text>
+                  ) : null}
                 </View>
-                <View style={styles.sayRow}>
-                  <Text style={styles.sayLabel}>✅ Say:</Text>
-                  <Text style={styles.sayText}>{mainPitfall.correctExample}</Text>
-                </View>
-                <Text style={styles.l1ReasonText}>
-                  💡 <Text style={{ fontWeight: '800' }}>Por qué:</Text> {mainPitfall.fastPill || mainPitfall.mediumExplanation}
-                </Text>
-              </View>
+              ))}
             </View>
           )}
 
           {/* Guía de Articulación y Pronunciación */}
-          <View style={styles.phoneticsCard}>
-            <View style={styles.phoneticsHeaderRow}>
-              <Mic size={18} color="#0284C7" />
-              <Text style={styles.phoneticsHeading}>Guía de Articulación Práctica:</Text>
+          {(isCheckpoint || Boolean(explanation.deepDiveNotes)) && (
+            <View style={styles.phoneticsCard}>
+              <View style={styles.phoneticsHeaderRow}>
+                <Mic size={18} color="#0284C7" />
+                <Text style={styles.phoneticsHeading}>Guía de Articulación Práctica:</Text>
+              </View>
+              <Text style={styles.phoneticsBodyText}>
+                {explanation.deepDiveNotes || 'Coloca la lengua y los labios con precisión para pronunciar con fluidez nativa.'}
+              </Text>
             </View>
-            <Text style={styles.phoneticsBodyText}>
-              {explanation.deepDiveNotes || 'Coloca la lengua y los labios con precisión para pronunciar con fluidez nativa.'}
-            </Text>
-          </View>
+          )}
         </View>
       )}
 

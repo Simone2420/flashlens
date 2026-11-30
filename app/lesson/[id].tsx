@@ -374,10 +374,32 @@ export default function LessonScreen() {
                   setSelectedOption(null);
                   setWrittenInput('');
 
-                  // En FAST saltamos teoría obligatoria (just-in-time); en SLOW/MEDIUM abrimos INTRO
-                  const introExp = (sub.explanations || []).find(e => e.placement === 'INTRO');
-                  if (introExp && !isFastPace) {
-                    setCurrentExplanation(introExp);
+                  // Todos los ritmos ven explicación inicial; en FAST se fusiona INTRO + MID_CHECKPOINT con errores comunes
+                  const exps = sub.explanations || [];
+                  const introExp = exps.find(e => e.placement === 'INTRO');
+                  const midExp = exps.find(e => e.placement === 'MID_CHECKPOINT');
+                  const initialExp: SublessonExplanation | undefined = !isFastPace
+                    ? introExp
+                    : introExp
+                    ? {
+                        ...introExp,
+                        commonPitfalls: [
+                          ...(introExp.commonPitfalls || []),
+                          ...(midExp?.commonPitfalls || []),
+                        ],
+                        contrastExamples:
+                          (introExp.contrastExamples || []).length > 0
+                            ? introExp.contrastExamples
+                            : midExp?.contrastExamples || [],
+                        deepDiveNotes: midExp?.deepDiveNotes || introExp.deepDiveNotes,
+                        keyTakeaways: [
+                          ...(introExp.keyTakeaways || []),
+                          ...(midExp?.keyTakeaways || []),
+                        ],
+                      }
+                    : midExp;
+                  if (initialExp) {
+                    setCurrentExplanation(initialExp);
                     setLessonPhase('THEORY');
                   } else {
                     setLessonPhase('QUESTION');
