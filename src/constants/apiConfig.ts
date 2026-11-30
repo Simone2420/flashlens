@@ -7,7 +7,7 @@
 export const API_CONFIG = {
   // 0. Backend API Oficial FlashLens (Railway + TiDB Serverless)
   BACKEND: {
-    BASE_URL: process.env.EXPO_PUBLIC_API_URL || 'https://flashlens-api-production.up.railway.app/api/v1',
+    BASE_URL: process.env.EXPO_PUBLIC_API_URL || 'https://flashlens-api-v1-1-production.up.railway.app/api/v1',
     TIMEOUT_MS: 15000,
   },
 
