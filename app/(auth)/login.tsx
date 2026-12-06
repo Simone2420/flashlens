@@ -452,7 +452,7 @@ export default function LoginScreen() {
 
             <Text style={styles.modalTitle}>¡Todo listo para empezar!</Text>
             <Text style={styles.modalDesc}>
-              Puedes entrar directo a explorar tu mazo y la cámara en nivel A1, o hacer la prueba opcional de 25 preguntas para desbloquear A2.
+              Puedes entrar directo a explorar tus tarjetas y la cámara en nivel A1, o hacer la prueba opcional de 18 preguntas (~3 min) para desbloquear A2.
             </Text>
 
             <TouchableOpacity
@@ -469,7 +469,7 @@ export default function LoginScreen() {
               onPress={handleStartDiagnostic}
               style={styles.diagnosticSecondaryBtn}
             >
-              <Text style={styles.diagnosticSecondaryBtnText}>Calibrar mi nivel (Prueba de 25 preguntas · ~8 min)</Text>
+              <Text style={styles.diagnosticSecondaryBtnText}>Calibrar mi nivel (18 preguntas · ~3 min)</Text>
             </TouchableOpacity>
           </View>
         </View>

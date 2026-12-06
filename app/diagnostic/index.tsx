@@ -39,7 +39,7 @@ export default function DiagnosticScreen() {
   const topPadding = Math.max(insets.top, Platform.OS === 'android' ? 24 : 0);
   const bottomPadding = Math.max(insets.bottom, 16);
 
-  const { setDiagnosedLevel, setLearningPace, syncWithBackend } = useUserStore();
+  const { setDiagnosedLevel, setLearningPace, syncWithBackend, pauseSpeakingFor15Min } = useUserStore();
   const { fetchTreeFromApi } = useRoadmapStore();
 
   const [hasStarted, setHasStarted] = useState(false);
@@ -95,7 +95,7 @@ export default function DiagnosticScreen() {
             Cargando Cuestionario Diagnóstico...
           </Text>
           <Text style={{ fontSize: 14, color: '#5E5E5E', textAlign: 'center', marginBottom: 24 }}>
-            Preparando las 25 preguntas calibradas según el Marco Común Europeo.
+            Preparando las 18 preguntas calibradas según el Marco Común Europeo.
           </Text>
           <TouchableOpacity onPress={() => router.back()} style={styles.nextBtn}>
             <Text style={styles.nextBtnText}>Regresar</Text>
@@ -187,6 +187,150 @@ export default function DiagnosticScreen() {
     );
   }
 
+  const submitDiagnosticAnswers = (updatedAnswers: Record<string, string>) => {
+    setIsSubmitting(true);
+    let correctCount = 0;
+    let evaluatedTotal = 0;
+    const secCorrect: Record<string, number> = {
+      PHONETICS: 0,
+      GRAMMAR: 0,
+      VOCABULARY: 0,
+      READING_ICFES: 0,
+      PRODUCTION: 0,
+    };
+    const secTotal: Record<string, number> = {
+      PHONETICS: 0,
+      GRAMMAR: 0,
+      VOCABULARY: 0,
+      READING_ICFES: 0,
+      PRODUCTION: 0,
+    };
+
+    questions.forEach(item => {
+      const userAns = updatedAnswers[item.id] || '';
+      if (item.question.type === 'SPEAKING_PRONUNCIATION' && userAns === 'SKIPPED_SPEAKING') {
+        return;
+      }
+      evaluatedTotal += 1;
+      if (secTotal[item.section] !== undefined) secTotal[item.section] += 1;
+      if (isItemCorrect(item, userAns)) {
+        correctCount++;
+        if (secCorrect[item.section] !== undefined) secCorrect[item.section] += 1;
+      }
+    });
+
+    const percentage = Math.round((correctCount / Math.max(1, evaluatedTotal)) * 100);
+    const diagnosedLevel = percentage >= 75 ? 'A2' : percentage >= 40 ? 'A1' : 'A0';
+    const recommendedPace = percentage >= 75 ? 'FAST' : percentage >= 40 ? 'MEDIUM' : 'SLOW';
+
+    const navigateToResults = (params: any) => {
+      setIsSubmitting(false);
+      router.replace({
+        pathname: '/diagnostic/result' as any,
+        params,
+      });
+    };
+
+    const fallbackParams = {
+      total: String(Math.max(1, evaluatedTotal)),
+      correct: String(correctCount),
+      percentage: String(percentage),
+      level: diagnosedLevel,
+      pace: recommendedPace,
+      phonetics: String(secCorrect.PHONETICS),
+      phoneticsTotal: String(secTotal.PHONETICS),
+      grammar: String(secCorrect.GRAMMAR),
+      grammarTotal: String(secTotal.GRAMMAR),
+      vocab: String(secCorrect.VOCABULARY),
+      vocabTotal: String(secTotal.VOCABULARY),
+      reading: String(secCorrect.READING_ICFES),
+      readingTotal: String(secTotal.READING_ICFES),
+      production: String(secCorrect.PRODUCTION),
+      productionTotal: String(secTotal.PRODUCTION),
+    };
+
+    if (testId) {
+      const answersPayload = Object.entries(updatedAnswers).map(([qId, uAns]) => ({
+        questionId: qId,
+        userAnswer: uAns,
+      }));
+
+      diagnosticApiService
+        .submitDiagnostic({
+          testId,
+          answers: answersPayload,
+        })
+        .then(res => {
+          navigateToResults({
+            total: String(res.totalQuestions || evaluatedTotal),
+            correct: String(res.correctAnswers ?? correctCount),
+            percentage: String(res.percentage ?? percentage),
+            level: res.diagnosedLevel || diagnosedLevel,
+            pace: res.recommendedPace || recommendedPace,
+            phonetics: String(res.sectionScores?.phonetics ?? secCorrect.PHONETICS),
+            phoneticsTotal: String(res.sectionTotals?.phonetics ?? secTotal.PHONETICS),
+            grammar: String(res.sectionScores?.grammar ?? secCorrect.GRAMMAR),
+            grammarTotal: String(res.sectionTotals?.grammar ?? secTotal.GRAMMAR),
+            vocab: String(res.sectionScores?.vocabulary ?? secCorrect.VOCABULARY),
+            vocabTotal: String(res.sectionTotals?.vocabulary ?? secTotal.VOCABULARY),
+            reading: String(res.sectionScores?.readingIcfes ?? secCorrect.READING_ICFES),
+            readingTotal: String(res.sectionTotals?.readingIcfes ?? secTotal.READING_ICFES),
+            production: String(res.sectionScores?.production ?? secCorrect.PRODUCTION),
+            productionTotal: String(res.sectionTotals?.production ?? secTotal.PRODUCTION),
+            weak: (res.weakAreas || []).join(','),
+            unlocked: (res.unlockedNodes || []).join(','),
+          });
+        })
+        .catch(err => {
+          console.warn('Error enviando diagnóstico al backend, usando resultado local:', err);
+          navigateToResults(fallbackParams);
+        });
+    } else {
+      navigateToResults(fallbackParams);
+    }
+  };
+
+  const advanceDiagnosticStep = (updatedAnswers: Record<string, string>) => {
+    if (currentIdx === 5 && questions.length > 6 && !showEarlyBeginnerOffer) {
+      const b1Correct = questions
+        .slice(0, 6)
+        .filter(it => isItemCorrect(it, updatedAnswers[it.id] || '')).length;
+      if (b1Correct <= 2) {
+        setShowEarlyBeginnerOffer(true);
+      }
+    }
+
+    let nextIdx = currentIdx + 1;
+    const isVoicePaused = useUserStore.getState().isSpeakingPaused();
+    while (
+      isVoicePaused &&
+      nextIdx < questions.length &&
+      questions[nextIdx]?.question?.type === 'SPEAKING_PRONUNCIATION'
+    ) {
+      updatedAnswers[questions[nextIdx].id] = 'SKIPPED_SPEAKING';
+      nextIdx += 1;
+    }
+    setAnswers({ ...updatedAnswers });
+
+    if (nextIdx < questions.length) {
+      setCurrentIdx(nextIdx);
+      setSelectedOption(null);
+      setWrittenInput('');
+      setIsPairDone(false);
+    } else {
+      submitDiagnosticAnswers(updatedAnswers);
+    }
+  };
+
+  const handleSkipSpeaking = () => {
+    pauseSpeakingFor15Min();
+    const updatedAnswers = {
+      ...answers,
+      [currentItem.id]: 'SKIPPED_SPEAKING',
+    };
+    advanceDiagnosticStep(updatedAnswers);
+  };
+
   const handleNext = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
@@ -199,119 +343,7 @@ export default function DiagnosticScreen() {
       ...answers,
       [currentItem.id]: answerGiven || '',
     };
-    setAnswers(updatedAnswers);
-
-    if (currentIdx === 5 && questions.length > 6 && !showEarlyBeginnerOffer) {
-      const b1Correct = questions
-        .slice(0, 6)
-        .filter(it => isItemCorrect(it, updatedAnswers[it.id] || '')).length;
-      if (b1Correct <= 2) {
-        setShowEarlyBeginnerOffer(true);
-      }
-    }
-
-    if (currentIdx + 1 < questions.length) {
-      setCurrentIdx(currentIdx + 1);
-      setSelectedOption(null);
-      setWrittenInput('');
-      setIsPairDone(false);
-    } else {
-      setIsSubmitting(true);
-      let correctCount = 0;
-      const secCorrect: Record<string, number> = {
-        PHONETICS: 0,
-        GRAMMAR: 0,
-        VOCABULARY: 0,
-        READING_ICFES: 0,
-        PRODUCTION: 0,
-      };
-      const secTotal: Record<string, number> = {
-        PHONETICS: 0,
-        GRAMMAR: 0,
-        VOCABULARY: 0,
-        READING_ICFES: 0,
-        PRODUCTION: 0,
-      };
-
-      questions.forEach(item => {
-        const userAns = updatedAnswers[item.id] || '';
-        if (secTotal[item.section] !== undefined) secTotal[item.section] += 1;
-        if (isItemCorrect(item, userAns)) {
-          correctCount++;
-          if (secCorrect[item.section] !== undefined) secCorrect[item.section] += 1;
-        }
-      });
-
-      const percentage = Math.round((correctCount / questions.length) * 100);
-      const diagnosedLevel = percentage >= 75 ? 'A2' : percentage >= 40 ? 'A1' : 'A0';
-      const recommendedPace = percentage >= 75 ? 'FAST' : percentage >= 40 ? 'MEDIUM' : 'SLOW';
-
-      const navigateToResults = (params: any) => {
-        setIsSubmitting(false);
-        router.replace({
-          pathname: '/diagnostic/result' as any,
-          params,
-        });
-      };
-
-      const fallbackParams = {
-        total: String(questions.length),
-        correct: String(correctCount),
-        percentage: String(percentage),
-        level: diagnosedLevel,
-        pace: recommendedPace,
-        phonetics: String(secCorrect.PHONETICS),
-        phoneticsTotal: String(secTotal.PHONETICS || 2),
-        grammar: String(secCorrect.GRAMMAR),
-        grammarTotal: String(secTotal.GRAMMAR || 6),
-        vocab: String(secCorrect.VOCABULARY),
-        vocabTotal: String(secTotal.VOCABULARY || 4),
-        reading: String(secCorrect.READING_ICFES),
-        readingTotal: String(secTotal.READING_ICFES || 4),
-        production: String(secCorrect.PRODUCTION),
-        productionTotal: String(secTotal.PRODUCTION || 2),
-      };
-
-      if (testId) {
-        const answersPayload = Object.entries(updatedAnswers).map(([qId, uAns]) => ({
-          questionId: qId,
-          userAnswer: uAns,
-        }));
-
-        diagnosticApiService
-          .submitDiagnostic({
-            testId,
-            answers: answersPayload,
-          })
-          .then(res => {
-            navigateToResults({
-              total: String(res.totalQuestions || questions.length),
-              correct: String(res.correctAnswers ?? correctCount),
-              percentage: String(res.percentage ?? percentage),
-              level: res.diagnosedLevel || diagnosedLevel,
-              pace: res.recommendedPace || recommendedPace,
-              phonetics: String(res.sectionScores?.phonetics ?? secCorrect.PHONETICS),
-              phoneticsTotal: String(res.sectionTotals?.phonetics ?? (secTotal.PHONETICS || 2)),
-              grammar: String(res.sectionScores?.grammar ?? secCorrect.GRAMMAR),
-              grammarTotal: String(res.sectionTotals?.grammar ?? (secTotal.GRAMMAR || 6)),
-              vocab: String(res.sectionScores?.vocabulary ?? secCorrect.VOCABULARY),
-              vocabTotal: String(res.sectionTotals?.vocabulary ?? (secTotal.VOCABULARY || 4)),
-              reading: String(res.sectionScores?.readingIcfes ?? secCorrect.READING_ICFES),
-              readingTotal: String(res.sectionTotals?.readingIcfes ?? (secTotal.READING_ICFES || 4)),
-              production: String(res.sectionScores?.production ?? secCorrect.PRODUCTION),
-              productionTotal: String(res.sectionTotals?.production ?? (secTotal.PRODUCTION || 2)),
-              weak: (res.weakAreas || []).join(','),
-              unlocked: (res.unlockedNodes || []).join(','),
-            });
-          })
-          .catch(err => {
-            console.warn('Error enviando diagnóstico al backend, usando resultado local:', err);
-            navigateToResults(fallbackParams);
-          });
-      } else {
-        navigateToResults(fallbackParams);
-      }
-    }
+    advanceDiagnosticStep(updatedAnswers);
   };
 
   const progressPercent = ((currentIdx + 1) / questions.length) * 100;
@@ -468,6 +500,7 @@ export default function DiagnosticScreen() {
             targetSentence={String(q.correctAnswer)}
             recordedText={writtenInput}
             onRecordResult={setWrittenInput}
+            onSkipSpeaking={handleSkipSpeaking}
             disabled={false}
           />
         )}

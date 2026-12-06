@@ -80,7 +80,12 @@ export function normalizeEnglishText(text: string): string {
     return w.replace(/'/g, '');
   });
 
-  return expandedWords.join(' ').replace(/\s+/g, ' ').trim();
+  return expandedWords
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\bhave got\b/g, 'have')
+    .replace(/\bhas got\b/g, 'has');
 }
 
 /**

@@ -58,9 +58,9 @@ const SLIDES: SlideItem[] = [
   },
   {
     id: '2',
-    badge: 'MEMORIA SM-2 & OÍDO',
+    badge: 'MEMORIA RÁPIDA & OÍDO',
     badgeIcon: Brain,
-    chips: ['🔄 Repaso SM-2', '🎧 Dictado & Ráfaga'],
+    chips: ['🔄 Repaso en 2 min', '🎧 Dictado & Ráfaga'],
     title: 'Retén lo que aprendes y entrena tu oído.',
     highlightWord: 'entrena tu oído.',
     description:

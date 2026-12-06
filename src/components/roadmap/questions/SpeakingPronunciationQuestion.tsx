@@ -17,6 +17,7 @@ interface SpeakingPronunciationQuestionProps {
   targetSentence: string;
   recordedText: string;
   onRecordResult: (transcript: string) => void;
+  onSkipSpeaking?: () => void;
   disabled?: boolean;
 }
 
@@ -25,6 +26,7 @@ export const SpeakingPronunciationQuestion: React.FC<SpeakingPronunciationQuesti
   targetSentence,
   recordedText,
   onRecordResult,
+  onSkipSpeaking,
   disabled = false,
 }) => {
   const [isListening, setIsListening] = useState(false);
@@ -148,6 +150,31 @@ export const SpeakingPronunciationQuestion: React.FC<SpeakingPronunciationQuesti
               autoCapitalize="none"
             />
           </View>
+        )}
+
+        {onSkipSpeaking && !disabled && (
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => {
+              Haptics.selectionAsync();
+              speechToTextService.stopListening();
+              setIsListening(false);
+              onSkipSpeaking();
+            }}
+            style={{
+              marginTop: 10,
+              paddingVertical: 8,
+              paddingHorizontal: 14,
+              borderRadius: 10,
+              backgroundColor: '#F7F3F2',
+              borderWidth: 1,
+              borderColor: '#D6D3D1',
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#5E5E5E', textAlign: 'center' }}>
+              🤫 No puedo hablar ahora (omitir voz por 15 min)
+            </Text>
+          </TouchableOpacity>
         )}
       </View>
     </View>

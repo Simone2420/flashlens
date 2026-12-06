@@ -21,6 +21,8 @@ interface UserState {
   lives: LivesState;
   isOnboarded: boolean;
   isLoggedIn: boolean;
+  hasSeenSpotlightTour: boolean;
+  speakingPausedUntil: number | null;
   pendingCelebration: { visible: boolean; streak: number; xpEarned: number; title?: string; message?: string } | null;
 
   // 🌐 Acciones Backend API
@@ -52,6 +54,9 @@ interface UserState {
   setDiagnosedLevel: (level: CEFRLevel) => void;
   toggleNotifications: (enabled?: boolean) => void;
   completeOnboarding: () => void;
+  completeSpotlightTour: () => void;
+  pauseSpeakingFor15Min: () => void;
+  isSpeakingPaused: () => boolean;
   checkLivesRegeneration: () => void;
   checkStreakIntegrity: () => void;
   setMockUserCredentials: (fullName: string, age: number, username?: string) => void;
@@ -112,7 +117,19 @@ export const useUserStore = create<UserState>()(
       lives: DEFAULT_LIVES,
       isOnboarded: false,
       isLoggedIn: true,
+      hasSeenSpotlightTour: false,
+      speakingPausedUntil: null,
       pendingCelebration: null,
+
+      completeSpotlightTour: () => set({ hasSeenSpotlightTour: true }),
+
+      pauseSpeakingFor15Min: () =>
+        set({ speakingPausedUntil: Date.now() + 15 * 60 * 1000 }),
+
+      isSpeakingPaused: () => {
+        const until = get().speakingPausedUntil;
+        return Boolean(until && until > Date.now());
+      },
 
       loseLife: () => {
         const { lives, profile } = get();
@@ -668,6 +685,8 @@ export const useUserStore = create<UserState>()(
           lives: DEFAULT_LIVES,
           isOnboarded: false,
           isLoggedIn: false,
+          hasSeenSpotlightTour: false,
+          speakingPausedUntil: null,
           pendingCelebration: null,
         });
       },
@@ -683,6 +702,8 @@ export const useUserStore = create<UserState>()(
           lives: DEFAULT_LIVES,
           isLoggedIn: false,
           isOnboarded: false,
+          hasSeenSpotlightTour: false,
+          speakingPausedUntil: null,
           pendingCelebration: null,
         });
       },

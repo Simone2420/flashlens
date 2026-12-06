@@ -38,6 +38,7 @@ import {
   Mic,
   Lightbulb,
   SlidersHorizontal,
+  Compass,
 } from 'lucide-react-native';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
@@ -53,6 +54,7 @@ import { MicroFeedbackModal } from '../../src/components/feedback/MicroFeedbackM
 import { MockLoginModal } from '../../src/components/auth/MockLoginModal';
 import { ReviewModeModal } from '../../src/components/srs/ReviewModeModal';
 import { DailyPillModal } from '../../src/components/dailyPill/DailyPillModal';
+import { FirstTimeSpotlightModal } from '../../src/components/onboarding';
 import { dailyPillService } from '../../src/services/dailyPillService';
 import { notificationService } from '../../src/services/notificationService';
 import { getCardEmoji } from '../../src/components/srs/FlipCard3D';
@@ -115,7 +117,8 @@ const CardThumbnail: React.FC<{ card: Flashcard }> = ({ card }) => {
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { profile } = useUserStore();
+  const { profile, isLoggedIn, hasSeenSpotlightTour, completeSpotlightTour } = useUserStore();
+  const roadmapNodes = useRoadmapStore(state => state.nodes);
   const {
     cards,
     activeCardTypeFilter,
@@ -206,6 +209,10 @@ export default function HomeScreen() {
   );
 
   const isIpaUnlocked = useRoadmapStore(state => state.isNodeCompleted('a1_node_9'));
+  const nextActiveNode = useMemo(
+    () => (roadmapNodes || []).find(n => n.status === 'ACTIVE') || roadmapNodes?.[0],
+    [roadmapNodes]
+  );
   const dueCount = useMemo(() => getDueCards().length, [cards, getDueCards]);
 
   const filteredCards = useMemo(() => {
@@ -300,8 +307,8 @@ export default function HomeScreen() {
             </Text>
             <Text style={styles.dailyHeroSub}>
               {dueCount > 0
-                ? 'Sesión rápida de memoria espaciada (2–3 min)'
-                : `Tienes ${cards.length} tarjetas acumuladas en tu mazo`}
+                ? 'Sesión rápida de memoria (2–3 min)'
+                : `Tienes ${cards.length} tarjetas guardadas`}
             </Text>
           </View>
         </View>
@@ -334,6 +341,31 @@ export default function HomeScreen() {
         </View>
       </View>
 
+      {/* Siguiente Lección Recomendada (3 min) */}
+      {nextActiveNode && (
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            router.push(`/lesson/${nextActiveNode.id}` as any);
+          }}
+          style={[styles.diagCompactBanner, { backgroundColor: '#FFFFFF', borderColor: '#1C1B1B', borderWidth: 1.5 }]}
+        >
+          <View style={[styles.diagCompactIcon, { backgroundColor: '#DCFCE7' }]}>
+            <Compass size={16} color="#166534" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.diagCompactTitle, { color: '#166534', fontSize: 10 }]}>
+              SIGUIENTE LECCIÓN RECOMENDADA (3 MIN)
+            </Text>
+            <Text style={styles.diagCompactSub} numberOfLines={1}>
+              {nextActiveNode.title}
+            </Text>
+          </View>
+          <ArrowRight size={16} color="#1C1B1B" />
+        </TouchableOpacity>
+      )}
+
       {/* Banner Compacto de Diagnóstico para Calibrar Nivel Inicial */}
       {!profile.hasCompletedDiagnostic ? (
         <TouchableOpacity
@@ -349,7 +381,7 @@ export default function HomeScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.diagCompactTitle}>¿Ya sabes algo de inglés?</Text>
-            <Text style={styles.diagCompactSub}>Haz la prueba opcional (25 preg.) para desbloquear A2</Text>
+            <Text style={styles.diagCompactSub}>Prueba opcional (18 preg. · ~3 min) para desbloquear A2</Text>
           </View>
           <ArrowRight size={16} color="#765A00" />
         </TouchableOpacity>
@@ -714,6 +746,19 @@ export default function HomeScreen() {
         onAddedToDeck={() => {
           // Actualización reactiva automática
         }}
+      />
+
+      <FirstTimeSpotlightModal
+        visible={Boolean(isLoggedIn && !hasSeenSpotlightTour)}
+        onStartFirstLesson={() => {
+          completeSpotlightTour();
+          router.push(`/lesson/${nextActiveNode?.id || 'a1_node_1'}` as any);
+        }}
+        onOpenCamera={() => {
+          completeSpotlightTour();
+          router.push('/(tabs)/lens' as any);
+        }}
+        onDismiss={completeSpotlightTour}
       />
 
       {/* Modal de Categorías (Filtros Avanzados) */}

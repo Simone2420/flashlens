@@ -359,7 +359,12 @@ export default function LessonScreen() {
                     return;
                   }
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                  const subQs = sub.questions || [];
+                  const rawQs = sub.questions || [];
+                  const nonSpeakingQs = rawQs.filter(qItem => qItem.type !== 'SPEAKING_PRONUNCIATION');
+                  const subQs =
+                    useUserStore.getState().isSpeakingPaused() && nonSpeakingQs.length > 0
+                      ? nonSpeakingQs
+                      : rawQs;
                   setIsTestOutMode(false);
                   setTestOutPassed(null);
                   setActiveSublesson(sub);
@@ -757,6 +762,66 @@ export default function LessonScreen() {
     }
   };
 
+  const handleSkipSpeakingInLesson = async () => {
+    if (!currentQ) return;
+    useUserStore.getState().pauseSpeakingFor15Min();
+    setShowQuickRule(false);
+    setIsAnswered(false);
+    setSelectedOption(null);
+    setWrittenInput('');
+
+    const skippedBaseCount = currentQuestions
+      .slice(questionIdx, baseQuestionCount)
+      .filter(item => item.type === 'SPEAKING_PRONUNCIATION').length;
+    const nextBase = Math.max(1, baseQuestionCount - skippedBaseCount);
+
+    if (isTestOutMode) {
+      const skippedAnswers = currentQuestions
+        .slice(questionIdx)
+        .filter(item => item.type === 'SPEAKING_PRONUNCIATION')
+        .map(item => ({ questionId: item.id, userAnswer: 'SKIPPED_SPEAKING' }));
+      setTestOutAnswers(prev => [...prev, ...skippedAnswers]);
+    }
+
+    const updatedQueue = currentQuestions.filter(
+      (item, idx) => idx < questionIdx || item.type !== 'SPEAKING_PRONUNCIATION'
+    );
+    setSessionQuestions(updatedQueue);
+    setBaseQuestionCount(nextBase);
+
+    if (questionIdx < updatedQueue.length) {
+      return;
+    }
+
+    const computedScore = nextBase > 0
+      ? Math.max(0, Math.round(((nextBase - wrongFirstTryIds.length) / nextBase) * 100))
+      : 100;
+    setFinalScore(computedScore);
+
+    if (isReviewMode) {
+      if (reviewAnswers.length > 0) {
+        try {
+          const res = await roadmapApiService.submitMistakeReview(reviewAnswers);
+          setReviewResult(res);
+          useRoadmapStore.getState().fetchTreeFromApi().catch(() => {});
+          useUserStore.getState().syncWithBackend().catch(() => {});
+        } catch {
+          // fallback
+        }
+      }
+      registerDailyActivity('LESSON');
+      setLessonPhase('COMPLETE');
+      return;
+    }
+
+    if (node) {
+      const { xpEarned } = completeSublesson(node.id, activeSublesson.id, computedScore, wrongFirstTryIds, nextBase);
+      if (xpEarned > 0) addXP(xpEarned);
+    }
+    registerDailyActivity('LESSON');
+    setLessonPhase('COMPLETE');
+  };
+
   if (currentQuestions.length === 0 || !currentQ) {
     return (
       <View style={[styles.safeArea, { paddingTop: topPadding }]}>
@@ -964,6 +1029,7 @@ export default function LessonScreen() {
               targetSentence={String(currentQ.correctAnswer || currentQ.contextText || '')}
               recordedText={writtenInput}
               onRecordResult={setWrittenInput}
+              onSkipSpeaking={handleSkipSpeakingInLesson}
               disabled={isAnswered}
             />
           )}
