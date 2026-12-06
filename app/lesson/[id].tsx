@@ -22,6 +22,7 @@ import {
   Zap,
   Lightbulb,
   RotateCcw,
+  Smartphone,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { COLORS, SPACING, SHADOWS, BORDER_RADIUS } from '../../src/constants/theme';
@@ -42,6 +43,7 @@ import { ImageWordMatchQuestion } from '../../src/components/roadmap/questions/I
 import { evaluateLanguageInput } from '../../src/services/languageEvaluation';
 import { NoLivesModal } from '../../src/components/modal/NoLivesModal';
 import { formatPace } from '../../src/constants/labels';
+import { widgetService } from '../../src/services/widgetService';
 
 type LessonPhase = 'SUBLESSON_PICKER' | 'THEORY' | 'QUESTION' | 'CHECKPOINT' | 'SUMMARY' | 'COMPLETE';
 
@@ -581,6 +583,24 @@ export default function LessonScreen() {
             <Text style={styles.finishSublessonBtnText}>CONTINUAR AL ROADMAP</Text>
             <ArrowRight size={18} color="#1C1B1B" />
           </TouchableOpacity>
+          {Platform.OS === 'android' && !failedTestOut ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={async () => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                const pinned = await widgetService.pinWidget('HardVocabularyWidget');
+                if (!pinned) {
+                  router.push('/(tabs)/profile' as any);
+                }
+              }}
+              style={styles.pinWidgetAfterLessonBtn}
+            >
+              <Smartphone size={14} color="#765A00" />
+              <Text style={styles.pinWidgetAfterLessonText}>
+                Fijar widget de repaso en tu inicio
+              </Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </View>
     );
@@ -1405,5 +1425,22 @@ const styles = StyleSheet.create({
     color: '#1C1B1B',
     fontSize: 15,
     fontWeight: '900',
+  },
+  pinWidgetAfterLessonBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  pinWidgetAfterLessonText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#765A00',
   },
 });

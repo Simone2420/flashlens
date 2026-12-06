@@ -556,8 +556,9 @@ export const useUserStore = create<UserState>()(
             isOnboarded: true,
           }));
           get().checkStreakIntegrity();
+          await widgetService.handleUserSwitch(res.user.id);
           widgetService.syncWidgetData(
-            res.user.currentStreak,
+            get().profile.currentStreak,
             get().lives,
             null as any,
             res.user.dailyXp || 0
@@ -578,6 +579,7 @@ export const useUserStore = create<UserState>()(
             isLoggedIn: true,
             isOnboarded: true,
           }));
+          await widgetService.handleUserSwitch(res.user.id);
           widgetService.syncWidgetData(
             res.user.currentStreak,
             get().lives,
@@ -601,8 +603,9 @@ export const useUserStore = create<UserState>()(
             isOnboarded: true,
           }));
           get().checkStreakIntegrity();
+          await widgetService.handleUserSwitch(res.user.id);
           widgetService.syncWidgetData(
-            res.user.currentStreak,
+            get().profile.currentStreak,
             get().lives,
             null as any,
             res.user.dailyXp || 0
@@ -611,6 +614,14 @@ export const useUserStore = create<UserState>()(
         } catch (err) {
           console.warn('Conexión con backend falló en loginDemo, usando fallback local:', err);
           get().setMockUserCredentials('Carlos Gómez', 24, 'Carlos Gómez');
+          const demoState = get();
+          await widgetService.handleUserSwitch(demoState.profile.id);
+          widgetService.syncWidgetData(
+            demoState.profile.currentStreak,
+            demoState.lives,
+            null as any,
+            demoState.profile.dailyXp || 0
+          );
           return { success: true };
         }
       },
@@ -641,6 +652,19 @@ export const useUserStore = create<UserState>()(
               .scheduleLivesFull(Math.ceil(msUntilNext / 1000) + remaining * 15 * 60)
               .catch(() => {});
           }
+          const nowLocal = new Date();
+          const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+          const updatedState = get();
+          const dailyXp =
+            updatedState.profile.lastDailyXpDate === todayStr
+              ? updatedState.profile.dailyXp || 0
+              : 0;
+          widgetService.syncWidgetData(
+            updatedState.profile.currentStreak,
+            updatedState.lives,
+            null as any,
+            dailyXp
+          );
           return true;
         } catch {
           return false;
@@ -689,12 +713,13 @@ export const useUserStore = create<UserState>()(
           speakingPausedUntil: null,
           pendingCelebration: null,
         });
+        widgetService.clearWidgetsOnLogout().catch(() => {});
       },
 
       logout: () => {
         authService.logout().catch(() => {});
         AsyncStorage.multiRemove([
-          'flashlens-flashcard-storage',
+          'flashlens-flashcards-storage',
           'flashlens-roadmap-storage',
         ]).catch(() => {});
         set({
@@ -706,6 +731,7 @@ export const useUserStore = create<UserState>()(
           speakingPausedUntil: null,
           pendingCelebration: null,
         });
+        widgetService.clearWidgetsOnLogout().catch(() => {});
       },
 
       // 🛡️ Métodos del Motor RBAC

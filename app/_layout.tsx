@@ -40,25 +40,25 @@ export default function RootLayout() {
     // Sincronizar notificaciones diarias de forma reactiva al iniciar
     notificationService.syncDailyNotificationSchedule().catch(() => {});
 
-    // Sincronizar regeneración de vidas y widgets al montar
-    widgetService.refreshWidgetsOnResume().catch(() => {});
+    const syncWidgetsAndPendingReviews = () => {
+      widgetService
+        .flushPendingWidgetReviews()
+        .then(() => widgetService.refreshWidgetsOnResume())
+        .catch(() => {});
+    };
+
+    // Sincronizar repasos realizados desde el widget, regeneración de vidas y widgets al montar
+    syncWidgetsAndPendingReviews();
 
     // Escuchar cuando la app pasa a primer plano (active) o se envía al fondo (background)
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active' || nextState === 'background') {
-        widgetService.refreshWidgetsOnResume().catch(() => {});
+        syncWidgetsAndPendingReviews();
       }
     });
 
-    // Intervalo de revisión cada 60 segundos mientras la app está abierta
-    // Recalcula minutos restantes del temporizador y sincroniza widgets en tiempo real
-    const intervalId = setInterval(() => {
-      widgetService.refreshWidgetsOnResume().catch(() => {});
-    }, 60000);
-
     return () => {
       appStateSub.remove();
-      clearInterval(intervalId);
     };
   }, []);
 

@@ -38,6 +38,7 @@ interface FlashcardState {
   reviewCard: (cardId: string, rating: ReviewRating) => void;
   deleteCard: (cardId: string) => void;
   resetToMockDeck: () => void;
+  clearLocalDeck: () => void;
 
   // 🏷️ Trazabilidad de Curaduría (v1.0 / [US-V1-04])
   getPendingReviewCards: () => Flashcard[];
@@ -102,7 +103,30 @@ export const useFlashcardStore = create<FlashcardState>()(
                 }
               }
             }
-            set({ cards: Array.from(uniqueMap.values()) });
+            const hydratedCards = Array.from(uniqueMap.values());
+            set({ cards: hydratedCards });
+            setTimeout(() => {
+              try {
+                const userState = useUserStore.getState();
+                const nowLocal = new Date();
+                const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+                const dailyXp =
+                  userState?.profile?.lastDailyXpDate === todayStr
+                    ? userState?.profile?.dailyXp || 0
+                    : 0;
+                widgetService.syncWidgetData(
+                  userState?.profile?.currentStreak ?? 0,
+                  userState?.lives ?? {
+                    currentLives: 5,
+                    maxLives: 5,
+                    lastLifeLostAt: null,
+                    nextRegenerationAt: null,
+                  },
+                  null as any,
+                  dailyXp
+                );
+              } catch {}
+            }, 0);
           }
         } catch (e) {
           console.warn('Modo offline: usando tarjetas locales de AsyncStorage:', e);
@@ -422,7 +446,7 @@ export const useFlashcardStore = create<FlashcardState>()(
           const updatedCards = [...state.cards];
           updatedCards[cardIndex] = updatedCard;
 
-          if (rating === 'HARD' || rating === 'AGAIN') {
+          setTimeout(() => {
             try {
               const userState = useUserStore.getState();
               const nowLocal = new Date();
@@ -431,11 +455,11 @@ export const useFlashcardStore = create<FlashcardState>()(
               widgetService.syncWidgetData(
                 userState?.profile?.currentStreak ?? 0,
                 userState?.lives ?? { currentLives: 5, maxLives: 5, lastLifeLostAt: null, nextRegenerationAt: null },
-                updatedCard,
+                null as any,
                 dailyXp
               );
             } catch {}
-          }
+          }, 0);
 
           return { cards: updatedCards };
         });
@@ -494,6 +518,16 @@ export const useFlashcardStore = create<FlashcardState>()(
           activeCardTypeFilter: 'ALL',
           selectedCategories: [],
           searchQuery: '',
+        });
+      },
+
+      clearLocalDeck: () => {
+        set({
+          cards: [],
+          activeCardTypeFilter: 'ALL',
+          selectedCategories: [],
+          searchQuery: '',
+          isFavoriteFilter: false,
         });
       },
     }),

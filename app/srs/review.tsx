@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -25,7 +25,7 @@ export default function SRSReviewScreen() {
   const { mode = 'DUE' } = useLocalSearchParams<{ mode?: 'DUE' | 'HARD' | 'FAVORITES' | 'ALL' }>();
 
   const { cards, reviewCard, getDueCards } = useFlashcardStore();
-  const { addXP, registerDailyActivity } = useUserStore();
+  const { isLoggedIn, isOnboarded, addXP, registerDailyActivity } = useUserStore();
 
   const [activeMode, setActiveMode] = useState<'DUE' | 'HARD' | 'FAVORITES' | 'ALL'>(mode);
 
@@ -71,6 +71,72 @@ export default function SRSReviewScreen() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [ratedCount, setRatedCount] = useState(0);
+  const [userHydrated, setUserHydrated] = useState<boolean>(
+    () => (useUserStore as any).persist?.hasHydrated?.() ?? true
+  );
+  const [hasHydrated, setHasHydrated] = useState<boolean>(
+    () => (useFlashcardStore as any).persist?.hasHydrated?.() ?? true
+  );
+
+  useEffect(() => {
+    const userPersist = (useUserStore as any).persist;
+    if (!userPersist?.onFinishHydration) {
+      setUserHydrated(true);
+      return;
+    }
+    if (userPersist.hasHydrated?.()) {
+      setUserHydrated(true);
+    }
+    const unsub = userPersist.onFinishHydration(() => {
+      setUserHydrated(true);
+    });
+    return () => {
+      unsub?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!userHydrated) return;
+    if (!isLoggedIn || !isOnboarded) {
+      router.replace('/(auth)/login' as any);
+    }
+  }, [userHydrated, isLoggedIn, isOnboarded, router]);
+
+  useEffect(() => {
+    const persistApi = (useFlashcardStore as any).persist;
+    if (!persistApi?.onFinishHydration) {
+      setHasHydrated(true);
+      return;
+    }
+    if (persistApi.hasHydrated?.()) {
+      setHasHydrated(true);
+    }
+    const unsub = persistApi.onFinishHydration(() => {
+      setHasHydrated(true);
+    });
+    return () => {
+      unsub?.();
+    };
+  }, []);
+
+  // Reconstruir mazo inicial cuando Zustand termine de hidratar o cambie `mode` desde deep-link (cold start)
+  useEffect(() => {
+    if (!hasHydrated || ratedCount > 0 || sessionCompleted) return;
+    setActiveMode(mode);
+    let nextDeck: Flashcard[] = [];
+    if (mode === 'FAVORITES') {
+      nextDeck = cards.filter(c => c.isFavorite);
+    } else if (mode === 'HARD') {
+      nextDeck = cards.filter(c => c.lastRating === 'HARD' || c.lastRating === 'AGAIN');
+    } else if (mode === 'ALL') {
+      nextDeck = cards;
+    } else {
+      const due = getDueCards();
+      nextDeck = due.length > 0 ? due : [];
+    }
+    setSessionDeckIds(nextDeck.map(c => c.id));
+    setCurrentIndex(0);
+  }, [hasHydrated, mode, cards, ratedCount, sessionCompleted]);
   const [retryCounts, setRetryCounts] = useState<Record<string, number>>({});
   const [requeueBanner, setRequeueBanner] = useState<string | null>(null);
   const [autoPlayEnabled, setAutoPlayEnabled] = useState(true);

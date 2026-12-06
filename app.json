@@ -29,7 +29,7 @@
     },
     "plugins": [
       "expo-router",
-      "./plugins/withNativeStreakWidget",
+      "./plugins/withFlashLensWidgetEnhancements",
       [
         "expo-splash-screen",
         {
@@ -54,27 +54,27 @@
           "widgets": [
             {
               "name": "HardVocabularyWidget",
-              "label": "Vocabulario Difícil FlashLens",
-              "description": "Repasa tus palabras difíciles y rota entre ellas.",
+              "label": "FlashLens • Micro-Repaso",
+              "description": "Voltea tarjetas, escucha pronunciación y repasa SM-2 desde tu pantalla.",
               "minWidth": "250dp",
-              "minHeight": "100dp",
+              "minHeight": "110dp",
               "targetCellWidth": 4,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
               "updatePeriodMillis": 1800000,
-              "previewImage": "./assets/images/flashlens_logo.png"
+              "previewImage": "./assets/images/widget-preview-vocab.png"
             },
             {
               "name": "StreakMasterWidget",
-              "label": "Racha FlashLens",
-              "description": "Monitorea tu racha y vidas al estilo Duolingo.",
+              "label": "FlashLens • Racha y Meta",
+              "description": "Vigila tu racha diaria, meta de XP y vidas en tiempo real.",
               "minWidth": "110dp",
-              "minHeight": "100dp",
+              "minHeight": "110dp",
               "targetCellWidth": 2,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
               "updatePeriodMillis": 1800000,
-              "previewImage": "./assets/images/flashlens_logo.png"
+              "previewImage": "./assets/images/widget-preview-streak.png"
             }
           ]
         }

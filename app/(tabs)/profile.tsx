@@ -28,6 +28,10 @@ import {
   CloudOff,
   Pencil,
   Calendar,
+  Plus,
+  Sun,
+  Moon,
+  Monitor,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,6 +45,7 @@ import { LearningPace } from '../../src/types';
 import { authService } from '../../src/services/api';
 import { CompactStreakWidget, ExpandedMasteryWidget } from '../../src/components/widgets/HomeScreenWidgets';
 import { WidgetHowToModal } from '../../src/components/widgets/WidgetHowToModal';
+import { widgetService, type WidgetThemeMode } from '../../src/services/widgetService';
 import { MicroFeedbackModal } from '../../src/components/feedback/MicroFeedbackModal';
 
 export default function ProfileScreen() {
@@ -67,6 +72,27 @@ export default function ProfileScreen() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [isCloudConnected, setIsCloudConnected] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [widgetThemeMode, setWidgetThemeModeState] = useState<WidgetThemeMode>('AUTO');
+
+  useEffect(() => {
+    widgetService.getWidgetThemeMode().then(setWidgetThemeModeState).catch(() => {});
+  }, []);
+
+  const handleWidgetThemeChange = useCallback(async (nextMode: WidgetThemeMode) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setWidgetThemeModeState(nextMode);
+    await widgetService.setWidgetThemeMode(nextMode);
+  }, []);
+
+  const handleCycleWidgetTheme = useCallback(() => {
+    const next: WidgetThemeMode =
+      widgetThemeMode === 'AUTO'
+        ? 'LIGHT'
+        : widgetThemeMode === 'LIGHT'
+        ? 'DARK'
+        : 'AUTO';
+    handleWidgetThemeChange(next);
+  }, [widgetThemeMode, handleWidgetThemeChange]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -341,22 +367,105 @@ export default function ProfileScreen() {
         </View>
 
         {/* 2. SIMULADOR DE WIDGETS DE PANTALLA DE INICIO */}
-        <Text style={styles.sectionHeading}>WIDGETS DE PANTALLA DE INICIO (ANDROID & IOS)</Text>
+        <Text style={styles.sectionHeading}>WIDGETS DE PANTALLA DE INICIO (ANDROID)</Text>
         <Text style={styles.sectionSubtitle}>
-          Previsualización interactiva de cómo se sincronizan en tu teléfono:
+          Prueba los widgets interactivos y fíjalos en 1 toque a tu pantalla de inicio:
         </Text>
 
         <View style={styles.widgetsPreviewContainer}>
-          <View style={styles.widgetSubSection}>
-            <Text style={styles.widgetTagLabel}>Widget Compacto (2x2 • Radar de Racha):</Text>
-            <View style={{ alignItems: 'center' }}>
-              <CompactStreakWidget />
+          <View style={styles.widgetThemeSelectorRow}>
+            <Text style={styles.widgetThemeSelectorLabel}>Tema del widget:</Text>
+            <View style={styles.widgetThemePills}>
+              {(
+                [
+                  { mode: 'AUTO', label: 'Auto', Icon: Monitor },
+                  { mode: 'LIGHT', label: 'Claro', Icon: Sun },
+                  { mode: 'DARK', label: 'Oscuro', Icon: Moon },
+                ] as const
+              ).map(({ mode, label, Icon }) => {
+                const active = widgetThemeMode === mode;
+                return (
+                  <TouchableOpacity
+                    key={mode}
+                    activeOpacity={0.8}
+                    onPress={() => handleWidgetThemeChange(mode)}
+                    style={[
+                      styles.widgetThemePill,
+                      active && styles.widgetThemePillActive,
+                    ]}
+                  >
+                    <Icon
+                      size={12}
+                      color={active ? '#1C1B1B' : '#64748B'}
+                    />
+                    <Text
+                      style={[
+                        styles.widgetThemePillText,
+                        active && styles.widgetThemePillTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           </View>
 
           <View style={styles.widgetSubSection}>
-            <Text style={styles.widgetTagLabel}>Widget Inteligente (4x2 • Vocabulario Activo):</Text>
-            <ExpandedMasteryWidget />
+            <Text style={styles.widgetTagLabel}>Widget Compacto (2×2 • Racha y Meta):</Text>
+            <View style={{ alignItems: 'center' }}>
+              <CompactStreakWidget
+                themeMode={widgetThemeMode}
+                onToggleThemeMode={handleCycleWidgetTheme}
+              />
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={async () => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                const pinned = await widgetService.pinWidget('StreakMasterWidget');
+                if (!pinned) {
+                  setShowWidgetHowTo(true);
+                } else {
+                  Alert.alert(
+                    '¡Listo para fijar!',
+                    'Confirma en el diálogo de Android para añadir "FlashLens • Racha y Meta" a tu pantalla.'
+                  );
+                }
+              }}
+              style={styles.pinSingleBtn}
+            >
+              <Plus size={14} color="#765A00" />
+              <Text style={styles.pinSingleBtnText}>Fijar en mi pantalla</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.widgetSubSection}>
+            <Text style={styles.widgetTagLabel}>Widget Inteligente (4×2 • Micro-Repaso con Flip y Audio):</Text>
+            <ExpandedMasteryWidget
+              themeMode={widgetThemeMode}
+              onToggleThemeMode={handleCycleWidgetTheme}
+            />
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={async () => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                const pinned = await widgetService.pinWidget('HardVocabularyWidget');
+                if (!pinned) {
+                  setShowWidgetHowTo(true);
+                } else {
+                  Alert.alert(
+                    '¡Listo para fijar!',
+                    'Confirma en el diálogo de Android para añadir "FlashLens • Micro-Repaso" a tu pantalla.'
+                  );
+                }
+              }}
+              style={styles.pinSingleBtnPrimary}
+            >
+              <Plus size={14} color="#1C1B1B" />
+              <Text style={styles.pinSingleBtnPrimaryText}>Fijar en mi pantalla</Text>
+            </TouchableOpacity>
           </View>
 
           <TouchableOpacity
@@ -368,7 +477,7 @@ export default function ProfileScreen() {
             style={styles.howToWidgetBtn}
           >
             <Sparkles size={16} color="#765A00" />
-            <Text style={styles.howToWidgetBtnText}>¿CÓMO AGREGARLOS A TU PANTALLA DE INICIO?</Text>
+            <Text style={styles.howToWidgetBtnText}>VER GUÍA Y OPCIONES DE WIDGETS</Text>
           </TouchableOpacity>
         </View>
 
@@ -736,6 +845,79 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0.5,
+  },
+  pinSingleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'center',
+    backgroundColor: '#FFF8E1',
+    borderColor: '#E8B400',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginTop: 6,
+  },
+  pinSingleBtnText: {
+    color: '#765A00',
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  pinSingleBtnPrimary: {
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: '#E8B400',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 6,
+  },
+  pinSingleBtnPrimaryText: {
+    color: '#1C1B1B',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  widgetThemeSelectorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    gap: 8,
+  },
+  widgetThemeSelectorLabel: {
+    color: '#475569',
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  widgetThemePills: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  widgetThemePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  widgetThemePillActive: {
+    backgroundColor: '#E8B400',
+    borderColor: '#D97706',
+  },
+  widgetThemePillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#64748B',
+  },
+  widgetThemePillTextActive: {
+    color: '#1C1B1B',
   },
   settingsCard: {
     backgroundColor: '#FFFFFF',
