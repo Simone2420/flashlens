@@ -7,11 +7,11 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
 import { API_CONFIG } from '../constants/apiConfig';
 import { UserFeedback } from '../types';
 import { networkService } from './networkService';
 import { feedbackApiService } from './api/feedbackApiService';
+import { notificationService } from './notificationService';
 
 export interface FeedbackPayload {
   timestamp?: string;
@@ -227,22 +227,8 @@ class CloudFeedbackService {
           }
         });
 
-        // 2. Notificación nativa en la barra de estado del celular (si la app está cerrada o en segundo plano)
-        try {
-          await Notifications.scheduleNotificationAsync({
-            content: {
-              title: 'FlashLens Feedback',
-              body: sentCount === 1
-                ? 'Tu opinión y sugerencia se envió exitosamente a Google Sheets.'
-                : `Tus ${sentCount} opiniones pendientes se enviaron exitosamente a Google Sheets.`,
-              data: { route: '/(tabs)/profile' },
-              sound: 'default',
-            },
-            trigger: null, // Inmediata en el sistema
-          });
-        } catch (notifErr) {
-          console.warn('Error programando notificación push de sincronización de feedback:', notifErr);
-        }
+        // 2. Notificación nativa respetando preferencias, canal y estado de la app
+        notificationService.notifyFeedbackSynced(sentCount).catch(() => {});
       }
     } catch (e) {
       console.warn('Error vaciando cola de feedback:', e);

@@ -10,6 +10,8 @@ import {
   Modal,
   TextInput,
   RefreshControl,
+  AppState,
+  Linking,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -32,6 +34,8 @@ import {
   Sun,
   Moon,
   Monitor,
+  Brain,
+  AlertTriangle,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,7 +44,10 @@ import { Header } from '../../src/components/common/Header';
 import { useUserStore } from '../../src/store/useUserStore';
 import { useRoadmapStore } from '../../src/store/useRoadmapStore';
 import { useFlashcardStore } from '../../src/store/useFlashcardStore';
-import { notificationService } from '../../src/services/notificationService';
+import {
+  notificationService,
+  type NotificationPermissionStatus,
+} from '../../src/services/notificationService';
 import { LearningPace } from '../../src/types';
 import { authService } from '../../src/services/api';
 import { CompactStreakWidget, ExpandedMasteryWidget } from '../../src/components/widgets/HomeScreenWidgets';
@@ -73,10 +80,30 @@ export default function ProfileScreen() {
   const [isCloudConnected, setIsCloudConnected] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [widgetThemeMode, setWidgetThemeModeState] = useState<WidgetThemeMode>('AUTO');
+  const [osPermission, setOsPermission] = useState<NotificationPermissionStatus>({
+    granted: true,
+    status: 'granted',
+    canAskAgain: true,
+  });
+
+  const refreshNotificationPermission = useCallback(async () => {
+    const status = await notificationService.getPermissionStatus();
+    setOsPermission(status);
+    if (status.granted && useUserStore.getState().profile.notificationsEnabled) {
+      notificationService.syncDailyNotificationSchedule().catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     widgetService.getWidgetThemeMode().then(setWidgetThemeModeState).catch(() => {});
-  }, []);
+    refreshNotificationPermission().catch(() => {});
+    const sub = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        refreshNotificationPermission().catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [refreshNotificationPermission]);
 
   const handleWidgetThemeChange = useCallback(async (nextMode: WidgetThemeMode) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -127,8 +154,47 @@ export default function ProfileScreen() {
     recalculatePaceTransition(newPace);
   };
 
-  const handleTestNotification = async (type: 'LIVES_FULL' | 'STREAK_DANGER' | 'SRS_DUE' | 'LEARNING_PILL') => {
-    await notificationService.triggerTestNotification(type);
+  const showOpenSettingsAlert = useCallback(() => {
+    Alert.alert(
+      'Permiso de notificaciones desactivado',
+      'Activa las notificaciones de FlashLens en los ajustes de Android para recibir recordatorios de racha, vidas y repaso.',
+      [
+        { text: 'Ahora no', style: 'cancel' },
+        { text: 'Abrir Ajustes', onPress: () => Linking.openSettings().catch(() => {}) },
+      ]
+    );
+  }, []);
+
+  const handleToggleNotifications = async (nextVal: boolean) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const res = await toggleNotifications(nextVal);
+    await refreshNotificationPermission();
+    if (nextVal && !res.granted) {
+      showOpenSettingsAlert();
+    }
+  };
+
+  const handleRequestOrOpenNotificationSettings = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (osPermission.canAskAgain) {
+      const res = await notificationService.requestPermissionDetailed();
+      setOsPermission(res);
+      if (res.granted) {
+        await notificationService.syncDailyNotificationSchedule();
+        return;
+      }
+    }
+    showOpenSettingsAlert();
+  };
+
+  const handleTestNotification = async (
+    type: 'LIVES_FULL' | 'STREAK_DANGER' | 'SRS_DUE' | 'LEARNING_PILL'
+  ) => {
+    const res = await notificationService.triggerTestNotification(type);
+    await refreshNotificationPermission();
+    if (!res.granted) {
+      showOpenSettingsAlert();
+    }
   };
 
   const handleLogout = () => {
@@ -493,11 +559,29 @@ export default function ProfileScreen() {
             </View>
             <Switch
               value={profile.notificationsEnabled}
-              onValueChange={toggleNotifications}
+              onValueChange={handleToggleNotifications}
               trackColor={{ false: '#E0E0E0', true: '#E8B400' }}
               thumbColor="#FFFFFF"
             />
           </View>
+
+          {profile.notificationsEnabled && !osPermission.granted && (
+            <View style={styles.notifPermWarningBox}>
+              <AlertTriangle size={16} color="#B45309" />
+              <Text style={styles.notifPermWarningText}>
+                Permiso del sistema desactivado en Android.
+              </Text>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={handleRequestOrOpenNotificationSettings}
+                style={styles.notifPermWarningBtn}
+              >
+                <Text style={styles.notifPermWarningBtnText}>
+                  {osPermission.canAskAgain ? 'Permitir' : 'Ajustes'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {__DEV__ && profile.notificationsEnabled && (
             <View style={styles.testNotifsGrid}>
@@ -507,25 +591,29 @@ export default function ProfileScreen() {
                   onPress={() => handleTestNotification('LIVES_FULL')}
                   style={styles.testNotifBtn}
                 >
-                  <Text style={styles.testNotifBtnText}>❤️ Vidas Llenas</Text>
+                  <Heart size={13} color="#765A00" />
+                  <Text style={styles.testNotifBtnText}>Vidas Llenas</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => handleTestNotification('STREAK_DANGER')}
                   style={styles.testNotifBtn}
                 >
-                  <Text style={styles.testNotifBtnText}>🔥 Peligro Racha</Text>
+                  <Flame size={13} color="#765A00" />
+                  <Text style={styles.testNotifBtnText}>Peligro Racha</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => handleTestNotification('SRS_DUE')}
                   style={styles.testNotifBtn}
                 >
-                  <Text style={styles.testNotifBtnText}>🧠 Repaso SM-2</Text>
+                  <Brain size={13} color="#765A00" />
+                  <Text style={styles.testNotifBtnText}>Repaso SM-2</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => handleTestNotification('LEARNING_PILL')}
                   style={styles.testNotifBtn}
                 >
-                  <Text style={styles.testNotifBtnText}>🎲 Píldora del Día</Text>
+                  <Sparkles size={13} color="#765A00" />
+                  <Text style={styles.testNotifBtnText}>Píldora del Día</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -964,12 +1052,44 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   testNotifBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: '#FFF8E1',
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#D4A400',
+  },
+  notifPermWarningBox: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  notifPermWarningText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  notifPermWarningBtn: {
+    backgroundColor: '#D97706',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  notifPermWarningBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
   },
   testNotifBtnText: {
     color: '#765A00',

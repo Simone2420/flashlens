@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import {
   useFonts,
@@ -27,7 +27,8 @@ export default function RootLayout() {
     DMSans_700Bold,
   });
 
-  const { pendingCelebration, dismissCelebration } = useUserStore();
+  const router = useRouter();
+  const { isLoggedIn, isOnboarded, pendingCelebration, dismissCelebration } = useUserStore();
 
   useEffect(() => {
     // Si las fuentes cargaron o si hubo error/offline, ocultar splash screen de inmediato
@@ -37,8 +38,19 @@ export default function RootLayout() {
   }, [fontsLoaded, fontError]);
 
   useEffect(() => {
-    // Sincronizar notificaciones diarias de forma reactiva al iniciar
-    notificationService.syncDailyNotificationSchedule().catch(() => {});
+    // Esperar a que Zustand hidrate sesión y onboarding desde AsyncStorage
+    if (isLoggedIn && isOnboarded) {
+      notificationService.ensurePermissionsIfUndetermined().catch(() => {});
+    }
+  }, [isLoggedIn, isOnboarded]);
+
+  useEffect(() => {
+    const syncNotificationsForSession = () => {
+      const { isLoggedIn, isOnboarded } = useUserStore.getState();
+      if (isLoggedIn && isOnboarded) {
+        notificationService.ensurePermissionsIfUndetermined().catch(() => {});
+      }
+    };
 
     const syncWidgetsAndPendingReviews = () => {
       widgetService
@@ -47,20 +59,50 @@ export default function RootLayout() {
         .catch(() => {});
     };
 
+    // Sincronizar notificaciones solo si hay sesión activa
+    syncNotificationsForSession();
     // Sincronizar repasos realizados desde el widget, regeneración de vidas y widgets al montar
     syncWidgetsAndPendingReviews();
 
+    // Enrutamiento centralizado para taps en notificaciones (background y cold start)
+    const unsubNav = notificationService.addNavigationListener((route, data) => {
+      const { isLoggedIn, isOnboarded } = useUserStore.getState();
+      if (!isLoggedIn || !isOnboarded) {
+        router.navigate('/(auth)/login' as any);
+        return;
+      }
+
+      if (
+        route === 'STREAK_DANGER' ||
+        route === 'STREAK_EMERGENCY' ||
+        route === '/(tabs)/roadmap'
+      ) {
+        router.navigate('/(tabs)/roadmap' as any);
+      } else if (route === 'PILL_MODAL' || route === 'REVIEW_MODAL') {
+        notificationService.setPendingModalRoute(route, data);
+        router.navigate('/(tabs)' as any);
+      } else if (route.startsWith('/')) {
+        router.navigate(route as any);
+      }
+    });
+
+    notificationService.checkInitialNotificationResponse().catch(() => {});
+
     // Escuchar cuando la app pasa a primer plano (active) o se envía al fondo (background)
     const appStateSub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active' || nextState === 'background') {
+      if (nextState === 'active') {
+        syncNotificationsForSession();
+        syncWidgetsAndPendingReviews();
+      } else if (nextState === 'background') {
         syncWidgetsAndPendingReviews();
       }
     });
 
     return () => {
+      unsubNav();
       appStateSub.remove();
     };
-  }, []);
+  }, [router]);
 
   return (
     <SafeAreaProvider>

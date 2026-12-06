@@ -173,16 +173,27 @@ export default function HomeScreen() {
     };
   }, [loadDailyPill]);
 
+  const applyPendingModalRoute = useCallback((route: string) => {
+    if (route === 'PILL_MODAL') {
+      setIsPillModalVisible(true);
+    } else if (route === 'REVIEW_MODAL') {
+      setIsReviewModalVisible(true);
+    }
+  }, []);
+
   useEffect(() => {
+    const initialModal = notificationService.consumePendingModalRoute();
+    if (initialModal) {
+      applyPendingModalRoute(initialModal.route);
+    }
     const unsub = notificationService.addNavigationListener((route) => {
-      if (route === 'PILL_MODAL') {
-        setIsPillModalVisible(true);
-      } else if (route === 'REVIEW_MODAL') {
-        setIsReviewModalVisible(true);
+      if (route === 'PILL_MODAL' || route === 'REVIEW_MODAL') {
+        notificationService.consumePendingModalRoute();
+        applyPendingModalRoute(route);
       }
     });
     return unsub;
-  }, []);
+  }, [applyPendingModalRoute]);
 
   const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
@@ -203,9 +214,13 @@ export default function HomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      const pendingModal = notificationService.consumePendingModalRoute();
+      if (pendingModal) {
+        applyPendingModalRoute(pendingModal.route);
+      }
       useFlashcardStore.getState().fetchCardsFromApi().catch(() => {});
       useUserStore.getState().syncWithBackend().catch(() => {});
-    }, [])
+    }, [applyPendingModalRoute])
   );
 
   const isIpaUnlocked = useRoadmapStore(state => state.isNodeCompleted('a1_node_9'));

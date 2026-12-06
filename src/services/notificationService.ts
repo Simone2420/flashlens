@@ -1,23 +1,36 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
-import { CEFRLevel, DailyPill } from '../types';
-import { dailyPillService } from './dailyPillService';
 import { useFlashcardStore } from '../store/useFlashcardStore';
 import { useUserStore } from '../store/useUserStore';
+
+export type NotificationType =
+  | 'LIVES_FULL'
+  | 'STREAK_DANGER'
+  | 'STREAK_EMERGENCY'
+  | 'SRS_DUE'
+  | 'LEARNING_PILL'
+  | 'FEEDBACK_SYNC';
 
 export interface LocalNotificationPayload {
   id: string;
   title: string;
   body: string;
-  type: 'LIVES_FULL' | 'STREAK_DANGER' | 'STREAK_EMERGENCY' | 'SRS_DUE' | 'LEARNING_PILL' | 'FEEDBACK_SYNC';
+  type: NotificationType;
   route: string;
   data?: Record<string, any>;
   scheduledAt: string;
   isDelivered?: boolean;
 }
 
+export interface NotificationPermissionStatus {
+  granted: boolean;
+  status: string;
+  canAskAgain: boolean;
+}
+
+const CHANNEL_ID = 'flashlens-alerts';
 const NOTIFICATIONS_STORAGE_KEY = '@flashlens_local_notifications';
 const NOTIFICATION_PREF_KEY = '@flashlens_notifications_enabled';
 
@@ -32,11 +45,24 @@ Notifications.setNotificationHandler({
   }),
 });
 
+function buildLocalDate(daysOffset: number, hour: number, minute: number): Date {
+  const target = new Date();
+  target.setDate(target.getDate() + daysOffset);
+  target.setHours(hour, minute, 0, 0);
+  return target;
+}
+
 class NotificationService {
   private static instance: NotificationService;
   private listeners: ((notification: LocalNotificationPayload) => void)[] = [];
   private navigationListeners: ((route: string, data?: any) => void)[] = [];
   private isConfigured: boolean = false;
+  private scheduledLivesFullId: string | null = null;
+  private syncPromise: Promise<void> | null = null;
+  private syncQueued: boolean = false;
+  private pendingModalRoute: { route: string; data?: any } | null = null;
+  private pendingNavigationRoute: { route: string; data?: any } | null = null;
+  private lastHandledResponseId: string | null = null;
 
   public static getInstance(): NotificationService {
     if (!NotificationService.instance) {
@@ -47,15 +73,28 @@ class NotificationService {
     return NotificationService.instance;
   }
 
+  private hasActiveSession(): boolean {
+    try {
+      const { isLoggedIn, isOnboarded } = useUserStore.getState();
+      return Boolean(isLoggedIn && isOnboarded);
+    } catch {
+      return false;
+    }
+  }
+
   public async setupNotificationChannels(): Promise<void> {
     if (this.isConfigured) return;
     try {
       if (Platform.OS === 'android') {
-        await Notifications.setNotificationChannelAsync('flashlens-alerts', {
+        await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
           name: 'Alertas FlashLens',
+          description: 'Recordatorios de racha, vidas recuperadas y repaso diario',
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 250, 250, 250],
           lightColor: '#E8B400',
+          enableVibrate: true,
+          enableLights: true,
+          showBadge: true,
           sound: 'default',
         });
       }
@@ -65,31 +104,101 @@ class NotificationService {
     }
   }
 
+  private handleNotificationResponse(response: Notifications.NotificationResponse | null | undefined): void {
+    if (!response) return;
+    const responseId = response.notification?.request?.identifier || null;
+    if (responseId && this.lastHandledResponseId === responseId) {
+      return;
+    }
+    const contentData = response.notification?.request?.content?.data as Record<string, any> | undefined;
+    if (!contentData?.route) return;
+
+    if (responseId) {
+      this.lastHandledResponseId = responseId;
+    }
+    Notifications.clearLastNotificationResponse?.();
+
+    this.dispatchNavigation(String(contentData.route), contentData);
+  }
+
   private setupResponseListener(): void {
     try {
       Notifications.addNotificationResponseReceivedListener(response => {
-        const data = response.notification.request.content.data;
-        if (data?.route) {
-          this.notifyNavigationListeners(String(data.route), data);
-        }
+        this.handleNotificationResponse(response);
       });
     } catch (e) {
       console.warn('Error configurando response listener de notificaciones:', e);
     }
   }
 
-  public async requestPermissions(): Promise<boolean> {
+  public async checkInitialNotificationResponse(): Promise<void> {
+    try {
+      const lastResponse =
+        typeof Notifications.getLastNotificationResponse === 'function'
+          ? Notifications.getLastNotificationResponse()
+          : await Notifications.getLastNotificationResponseAsync();
+      this.handleNotificationResponse(lastResponse);
+    } catch (e) {
+      console.warn('Error leyendo última respuesta de notificación:', e);
+    }
+  }
+
+  public async getPermissionStatus(): Promise<NotificationPermissionStatus> {
+    if (Platform.OS === 'web') {
+      return { granted: true, status: 'granted', canAskAgain: true };
+    }
     try {
       const perm: any = await Notifications.getPermissionsAsync();
-      let isGranted = perm?.granted || perm?.status === 'granted';
-      if (!isGranted) {
-        const req: any = await Notifications.requestPermissionsAsync();
-        isGranted = req?.granted || req?.status === 'granted';
-      }
-      return !!isGranted;
+      const status = String(perm?.status || (perm?.granted ? 'granted' : 'undetermined'));
+      const granted = Boolean(perm?.granted || status === 'granted');
+      const canAskAgain = perm?.canAskAgain !== false;
+      return { granted, status, canAskAgain };
     } catch {
+      return { granted: false, status: 'denied', canAskAgain: false };
+    }
+  }
+
+  public async requestPermissionDetailed(): Promise<NotificationPermissionStatus> {
+    if (Platform.OS === 'web') {
+      return { granted: true, status: 'granted', canAskAgain: true };
+    }
+    try {
+      await this.setupNotificationChannels();
+      const current = await this.getPermissionStatus();
+      if (current.granted) return current;
+
+      const req: any = await Notifications.requestPermissionsAsync();
+      const status = String(req?.status || (req?.granted ? 'granted' : 'denied'));
+      const granted = Boolean(req?.granted || status === 'granted');
+      const canAskAgain = req?.canAskAgain !== false;
+      return { granted, status, canAskAgain };
+    } catch {
+      return { granted: false, status: 'denied', canAskAgain: false };
+    }
+  }
+
+  public async requestPermissions(): Promise<boolean> {
+    const res = await this.requestPermissionDetailed();
+    return res.granted;
+  }
+
+  public async ensurePermissionsIfUndetermined(): Promise<boolean> {
+    if (!this.hasActiveSession() || !(await this.isEnabled())) {
       return false;
     }
+    const current = await this.getPermissionStatus();
+    if (current.granted) {
+      await this.syncDailyNotificationSchedule();
+      return true;
+    }
+    if (current.status === 'undetermined' && current.canAskAgain) {
+      const req = await this.requestPermissionDetailed();
+      if (req.granted) {
+        await this.syncDailyNotificationSchedule();
+        return true;
+      }
+    }
+    return false;
   }
 
   public async isEnabled(): Promise<boolean> {
@@ -104,15 +213,18 @@ class NotificationService {
 
   public async syncPreferenceFromProfile(enabled: boolean): Promise<void> {
     try {
-      const prev = await AsyncStorage.getItem(NOTIFICATION_PREF_KEY);
-      const nextStr = enabled ? 'true' : 'false';
-      if (prev === nextStr) return;
-      await AsyncStorage.setItem(NOTIFICATION_PREF_KEY, nextStr);
-      if (!enabled) {
+      await AsyncStorage.setItem(NOTIFICATION_PREF_KEY, enabled ? 'true' : 'false');
+      if (!enabled || !this.hasActiveSession()) {
         await this.cancelAll();
-      } else {
-        const perm: any = await Notifications.getPermissionsAsync();
-        if (perm?.granted || perm?.status === 'granted') {
+        return;
+      }
+
+      const perm = await this.getPermissionStatus();
+      if (perm.granted) {
+        await this.syncDailyNotificationSchedule();
+      } else if (perm.status === 'undetermined' && perm.canAskAgain) {
+        const req = await this.requestPermissionDetailed();
+        if (req.granted) {
           await this.syncDailyNotificationSchedule();
         }
       }
@@ -121,52 +233,90 @@ class NotificationService {
     }
   }
 
-  public async setEnabled(enabled: boolean): Promise<void> {
+  public async setEnabled(
+    enabled: boolean
+  ): Promise<{ enabled: boolean; granted: boolean; canAskAgain: boolean }> {
     try {
-      await AsyncStorage.setItem(NOTIFICATION_PREF_KEY, enabled ? 'true' : 'false');
       if (!enabled) {
+        await AsyncStorage.setItem(NOTIFICATION_PREF_KEY, 'false');
         await this.cancelAll();
-      } else {
-        await this.setupNotificationChannels();
-        const granted = await this.requestPermissions();
-        if (granted) {
-          await this.syncDailyNotificationSchedule();
-        }
+        return { enabled: false, granted: false, canAskAgain: true };
       }
+
+      await this.setupNotificationChannels();
+      const perm = await this.requestPermissionDetailed();
+      if (!perm.granted) {
+        await AsyncStorage.setItem(NOTIFICATION_PREF_KEY, 'false');
+        await this.cancelAll();
+        return { enabled: false, granted: false, canAskAgain: perm.canAskAgain };
+      }
+
+      await AsyncStorage.setItem(NOTIFICATION_PREF_KEY, 'true');
+      await this.syncDailyNotificationSchedule();
+      return { enabled: true, granted: true, canAskAgain: true };
     } catch (e) {
       console.error('Error guardando preferencia de notificaciones:', e);
+      return { enabled: false, granted: false, canAskAgain: false };
     }
   }
 
   /**
-   * Sincroniza y programa la cadencia estratégica diaria de 4 notificaciones:
-   * 1. 12:00 PM: Píldora del Día (Vocabulario nuevo sorpresa con opción de agregar)
-   * 2. 04:00 PM: Repaso SM-2 (Solo si hay tarjetas vencidas dueCards > 0)
-   * 3. 08:00 PM: Alerta de Racha (Solo si no ha completado su meta hoy)
-   * 4. 10:30 PM: Alerta Roja Duolingo 90 min (Solo si no ha completado su meta hoy)
+   * Serializa sincronizaciones concurrentes para evitar carreras al cancelar/reprogramar.
    */
-  private scheduledLivesFullId: string | null = null;
-
   public async syncDailyNotificationSchedule(): Promise<void> {
-    if (!(await this.isEnabled())) return;
+    if (this.syncPromise) {
+      this.syncQueued = true;
+      await this.syncPromise;
+      return;
+    }
+
+    this.syncPromise = (async () => {
+      do {
+        this.syncQueued = false;
+        await this.performSyncDailyNotificationSchedule();
+      } while (this.syncQueued);
+    })().finally(() => {
+      this.syncPromise = null;
+    });
+
+    await this.syncPromise;
+  }
+
+  /**
+   * Programa la cadencia diaria de notificaciones locales en Android/iOS:
+   * 1. 12:00 PM: Píldora del Día (DAILY)
+   * 2. 04:00 PM: Repaso SM-2 (hoy si aún no pasa y hay vencidas + respaldo mañana)
+   * 3. 08:00 PM y 10:30 PM: Alertas de racha (hoy solo si falta practicar; mañana siempre garantizadas)
+   * 4. Vidas al 100% si hay regeneración pendiente
+   */
+  private async performSyncDailyNotificationSchedule(): Promise<void> {
+    if (!this.hasActiveSession() || !(await this.isEnabled())) {
+      await Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
+      this.scheduledLivesFullId = null;
+      return;
+    }
+
+    const perm = await this.getPermissionStatus();
+    if (!perm.granted) {
+      return;
+    }
 
     try {
-      // 1. Asegurar canal Android y limpiar notificaciones programadas anteriores para evitar duplicados
       await this.setupNotificationChannels();
       await Notifications.cancelAllScheduledNotificationsAsync();
       this.scheduledLivesFullId = null;
 
-      const channelConfig = Platform.OS === 'android' ? { channelId: 'flashlens-alerts' } : {};
+      const channelConfig = Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {};
       const { profile: userState, lives } = useUserStore.getState();
       const now = new Date();
       const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const hasPracticedToday = userState.lastStreakDate === todayStr;
 
-      // 2. [12:00 PM] Programar Píldora del Día
+      // 1. [12:00 PM] Píldora del Día (diaria recurrente)
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: '💊 Píldora del Día: Descubre tu nueva expresión ✨',
-          body: '¿Listo para tu dosis de vocabulario de hoy? Toca para escuchar su pronunciación nativa y añadirla a tu mazo.',
+          title: 'Píldora del Día disponible',
+          body: 'Descubre tu nueva expresión de hoy, escucha su pronunciación nativa y guárdala en tu mazo.',
           data: { route: 'PILL_MODAL' },
           sound: 'default',
         },
@@ -178,66 +328,132 @@ class NotificationService {
         },
       });
 
-      // 3. [04:00 PM] Programar Repaso SM-2 si hay tarjetas vencidas
-      const dueCards = useFlashcardStore.getState().getDueCards();
-      const dueCount = dueCards.length;
-      if (dueCount > 0) {
+      // 2. [04:00 PM] Repaso SM-2 (sin conteo fijo obsoleto en días futuros)
+      const flashcardState = useFlashcardStore.getState();
+      const dueCount = flashcardState.getDueCards().length;
+      const totalCards = flashcardState.cards.length;
+      const todayReviewDate = buildLocalDate(0, 16, 0);
+
+      if (dueCount > 0 && todayReviewDate.getTime() > now.getTime() + 60_000) {
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: `🧠 Tienes ${dueCount} ${dueCount === 1 ? 'tarjeta lista' : 'tarjetas listas'} para tu repaso SM-2`,
-            body: 'El algoritmo SM-2 calculó que hoy es el momento óptimo para afianzarlas en tu memoria. ¡Toca para repasar!',
+            title:
+              dueCount === 1
+                ? 'Tienes 1 tarjeta pendiente de repaso'
+                : `Tienes ${dueCount} tarjetas pendientes de repaso`,
+            body: 'Tu calendario SM-2 calculó que hoy es el momento óptimo para afianzarlas.',
             data: { route: 'REVIEW_MODAL' },
             sound: 'default',
           },
           trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.DAILY,
-            hour: 16,
-            minute: 0,
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: todayReviewDate,
             ...channelConfig,
           },
         });
       }
 
-      // 4. [08:00 PM & 10:30 PM] Programar Alertas de Racha solo si aún NO ha practicado hoy
+      if (totalCards > 0) {
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: 'Hora de tu repaso SM-2',
+            body: 'Dedica 2 minutos a reforzar tu vocabulario antes de olvidarlo.',
+            data: { route: 'REVIEW_MODAL' },
+            sound: 'default',
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: buildLocalDate(1, 16, 0),
+            ...channelConfig,
+          },
+        });
+      }
+
+      // 3. [08:00 PM y 10:30 PM] Alertas de Racha
+      const streak = userState.currentStreak || 0;
+      const streakWord = streak === 1 ? 'día' : 'días';
+
       if (!hasPracticedToday) {
-        const streak = userState.currentStreak || 0;
+        const todayWarning = buildLocalDate(0, 20, 0);
+        if (todayWarning.getTime() > now.getTime() + 60_000) {
+          await Notifications.scheduleNotificationAsync({
+            content: {
+              title:
+                streak > 0
+                  ? `Protege tu racha de ${streak} ${streakWord}`
+                  : 'Mantén vivo tu hábito de hoy',
+              body: 'Aún no has completado tu práctica de hoy. Solo toma 2 minutos.',
+              data: { route: 'STREAK_DANGER' },
+              sound: 'default',
+            },
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.DATE,
+              date: todayWarning,
+              ...channelConfig,
+            },
+          });
+        }
 
-        // 8:00 PM: Advertencia seria de racha
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: streak > 0 ? `🔥 ¡Protege tu racha de ${streak} días!` : '🔥 ¡Inicia tu racha de hoy!',
-            body: 'La noche avanza y aún no has completado tu práctica de hoy. ¡Solo te toma 2 minutos!',
-            data: { route: 'STREAK_DANGER' },
-            sound: 'default',
-          },
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.DAILY,
-            hour: 20,
-            minute: 0,
-            ...channelConfig,
-          },
-        });
-
-        // 10:30 PM: Alerta Roja Duolingo (Urgencia de 90 min)
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: streak > 0 ? `🚨 ¡ALERTA FINAL! Tu racha de ${streak} días expira en 90 min ⏳` : '🚨 ¡Última oportunidad del día!',
-            body: '¡Queda menos de hora y media para medianoche! Entra ahora mismo y salva tu fuego 🔥',
-            data: { route: 'STREAK_EMERGENCY' },
-            sound: 'default',
-          },
-          trigger: {
-            type: Notifications.SchedulableTriggerInputTypes.DAILY,
-            hour: 22,
-            minute: 30,
-            ...channelConfig,
-          },
-        });
-      } else {
-        console.log('El usuario ya completó su racha hoy: Alertas de racha de 8:00 PM y 10:30 PM silenciadas.');
+        const todayEmergency = buildLocalDate(0, 22, 30);
+        if (todayEmergency.getTime() > now.getTime() + 60_000) {
+          await Notifications.scheduleNotificationAsync({
+            content: {
+              title:
+                streak > 0
+                  ? `Últimos 90 min para salvar tu racha de ${streak} ${streakWord}`
+                  : 'Última oportunidad del día',
+              body: 'Falta menos de hora y media para medianoche. Entra ahora y completa una sesión corta.',
+              data: { route: 'STREAK_EMERGENCY' },
+              sound: 'default',
+            },
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.DATE,
+              date: todayEmergency,
+              ...channelConfig,
+            },
+          });
+        }
       }
 
-      // 5. Reprogramar aviso de vidas al 100% (1 cada 15 min) si faltan corazones
+      // Siempre garantizar alertas de racha para mañana, incluso si hoy ya practicó
+      const tomorrowWarningTitle =
+        hasPracticedToday && streak > 0
+          ? `Protege tu racha de ${streak} ${streakWord}`
+          : 'Protege tu racha diaria';
+      const tomorrowEmergencyTitle =
+        hasPracticedToday && streak > 0
+          ? `Últimos 90 min para salvar tu racha de ${streak} ${streakWord}`
+          : 'Últimos 90 min para mantener tu racha';
+
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: tomorrowWarningTitle,
+          body: 'Aún no has completado tu práctica de hoy. Solo toma 2 minutos.',
+          data: { route: 'STREAK_DANGER' },
+          sound: 'default',
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: buildLocalDate(1, 20, 0),
+          ...channelConfig,
+        },
+      });
+
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: tomorrowEmergencyTitle,
+          body: 'Falta menos de hora y media para medianoche. Entra ahora y completa una sesión corta.',
+          data: { route: 'STREAK_EMERGENCY' },
+          sound: 'default',
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: buildLocalDate(1, 22, 30),
+          ...channelConfig,
+        },
+      });
+
+      // 4. Vidas al 100% si faltan corazones
       if (lives.currentLives < lives.maxLives && lives.nextRegenerationAt) {
         const msUntilNext = Math.max(0, new Date(lives.nextRegenerationAt).getTime() - Date.now());
         const remainingLives = Math.max(0, lives.maxLives - lives.currentLives - 1);
@@ -252,29 +468,31 @@ class NotificationService {
   }
 
   /**
-   * Notificación 1: Vidas al 100%
+   * Notificación de recuperación completa de vidas
    */
   public async scheduleLivesFull(secondsUntilFull: number): Promise<void> {
-    if (!(await this.isEnabled()) || secondsUntilFull <= 0) return;
+    if (!this.hasActiveSession() || !(await this.isEnabled()) || secondsUntilFull <= 0) {
+      return;
+    }
+
+    const perm = await this.getPermissionStatus();
+    if (!perm.granted) return;
 
     try {
       await this.setupNotificationChannels();
-      if (this.scheduledLivesFullId) {
-        await Notifications.cancelScheduledNotificationAsync(this.scheduledLivesFullId).catch(() => {});
-        this.scheduledLivesFullId = null;
-      }
+      await this.cancelLivesFull();
 
       this.scheduledLivesFullId = await Notifications.scheduleNotificationAsync({
         content: {
-          title: '❤️❤️❤️❤️❤️ ¡Tus vidas están al 100%!',
-          body: 'Recuperaste tus 5 corazones (1 cada 15 min). ¡Entra y continúa tu camino en el Roadmap!',
+          title: 'Tus 5 vidas están al 100%',
+          body: 'Recuperaste todos tus corazones. Vuelve al Roadmap para continuar tu lección.',
           data: { route: '/(tabs)/roadmap' },
           sound: 'default',
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
           seconds: Math.max(1, Math.round(secondsUntilFull)),
-          ...(Platform.OS === 'android' ? { channelId: 'flashlens-alerts' } : {}),
+          ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
         },
       });
     } catch (e) {
@@ -282,27 +500,45 @@ class NotificationService {
     }
   }
 
+  public async cancelLivesFull(): Promise<void> {
+    if (!this.scheduledLivesFullId) return;
+    try {
+      await Notifications.cancelScheduledNotificationAsync(this.scheduledLivesFullId);
+    } catch {
+      // ignore if already fired or missing
+    } finally {
+      this.scheduledLivesFullId = null;
+    }
+  }
+
   /**
-   * Notificación Inmediata de Feedback Sincronizado (Componente 7)
+   * Notificación de feedback sincronizado
    */
   public async notifyFeedbackSynced(count: number): Promise<void> {
     const payload: LocalNotificationPayload = {
       id: `fb-synced-${Date.now()}`,
-      title: '✅ Opiniones Enviadas',
-      body: count === 1
-        ? 'Tu sugerencia se sincronizó exitosamente con Google Sheets.'
-        : `Tus ${count} comentarios pendientes se sincronizaron con éxito.`,
+      title: 'Opiniones enviadas',
+      body:
+        count === 1
+          ? 'Tu comentario se sincronizó con éxito en Google Sheets.'
+          : `Tus ${count} comentarios pendientes se sincronizaron con éxito en Google Sheets.`,
       type: 'FEEDBACK_SYNC',
-      route: '/(tabs)',
+      route: '/(tabs)/profile',
       scheduledAt: new Date().toISOString(),
       isDelivered: true,
     };
 
-    // 1. Notificar a oyentes in-app
-    this.notifyListeners(payload);
+    if (AppState.currentState === 'active' || Platform.OS === 'web') {
+      this.notifyListeners(payload);
+      return;
+    }
 
-    // 2. Notificación en la barra del teléfono si la app estuviera en background
+    if (!(await this.isEnabled())) return;
+    const perm = await this.getPermissionStatus();
+    if (!perm.granted) return;
+
     try {
+      await this.setupNotificationChannels();
       await Notifications.scheduleNotificationAsync({
         content: {
           title: payload.title,
@@ -310,7 +546,7 @@ class NotificationService {
           data: { route: payload.route },
           sound: 'default',
         },
-        trigger: null,
+        trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,
       });
     } catch (e) {
       console.warn('Error disparando notificación nativa de feedback:', e);
@@ -318,42 +554,57 @@ class NotificationService {
   }
 
   /**
-   * Dispara una notificación de prueba real en el sistema Android y en la interfaz
+   * Dispara una notificación de prueba real en el sistema Android/iOS
    */
-  public async triggerTestNotification(type: LocalNotificationPayload['type']): Promise<LocalNotificationPayload> {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  public async triggerTestNotification(
+    type: NotificationType
+  ): Promise<{ payload: LocalNotificationPayload | null; granted: boolean; canAskAgain: boolean }> {
     await this.setupNotificationChannels();
-    await this.requestPermissions();
+    const perm = await this.requestPermissionDetailed();
+    if (!perm.granted) {
+      return { payload: null, granted: false, canAskAgain: perm.canAskAgain };
+    }
+
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 
     const dueCount = useFlashcardStore.getState().getDueCards().length;
     const streak = useUserStore.getState().profile.currentStreak || 0;
+    const streakWord = streak === 1 ? 'día' : 'días';
 
-    let title = '✨ FlashLens Notificación';
-    let body = 'Probando el sistema de notificaciones reales on-device.';
+    let title = 'Notificación FlashLens';
+    let body = 'Sistema de notificaciones locales activo en este dispositivo.';
     let route = '/(tabs)';
 
     if (type === 'LIVES_FULL') {
-      title = '❤️❤️❤️❤️❤️ ¡Tus vidas están al 100%!';
-      body = 'Recuperaste tus 5 corazones (1 cada 15 min). ¡Vuelve a practicar en el Roadmap!';
+      title = 'Tus 5 vidas están al 100%';
+      body = 'Recuperaste todos tus corazones. Vuelve al Roadmap para continuar tu lección.';
       route = '/(tabs)/roadmap';
     } else if (type === 'STREAK_DANGER') {
-      title = streak > 0 ? `🔥 ¡Protege tu racha de ${streak} días!` : '🔥 ¡No pierdas tu racha!';
-      body = 'Solo te toma 2 minutos completar tu meta de hoy antes de medianoche.';
+      title =
+        streak > 0
+          ? `Protege tu racha de ${streak} ${streakWord}`
+          : 'Mantén vivo tu hábito de hoy';
+      body = 'Aún no has completado tu práctica de hoy. Solo toma 2 minutos.';
       route = 'STREAK_DANGER';
     } else if (type === 'STREAK_EMERGENCY') {
-      title = '🚨 ¡ALERTA FINAL! Tu racha expira en 90 min ⏳';
-      body = '¡Queda menos de hora y media para medianoche! Entra ahora mismo y salva tu fuego 🔥';
+      title =
+        streak > 0
+          ? `Últimos 90 min para salvar tu racha de ${streak} ${streakWord}`
+          : 'Última oportunidad del día';
+      body = 'Falta menos de hora y media para medianoche. Entra ahora y completa una sesión corta.';
       route = 'STREAK_EMERGENCY';
     } else if (type === 'SRS_DUE') {
       title =
         dueCount > 0
-          ? `🧠 Tienes ${dueCount} ${dueCount === 1 ? 'tarjeta lista' : 'tarjetas listas'} para repasar`
-          : '🧠 Repaso SM-2 listo para practicar';
-      body = 'Domínalas hoy antes de que se te olviden con el método SM-2.';
+          ? dueCount === 1
+            ? 'Tienes 1 tarjeta pendiente de repaso'
+            : `Tienes ${dueCount} tarjetas pendientes de repaso`
+          : 'Hora de tu repaso SM-2';
+      body = 'Dedica 2 minutos a reforzar tu vocabulario antes de olvidarlo.';
       route = 'REVIEW_MODAL';
     } else if (type === 'LEARNING_PILL') {
-      title = '💊 Píldora del Día: Descubre tu nueva expresión ✨';
-      body = 'Una dosis fresca de vocabulario te espera hoy. Toca para escuchar su pronunciación nativa y añadirla a tu mazo.';
+      title = 'Píldora del Día disponible';
+      body = 'Descubre tu nueva expresión de hoy, escucha su pronunciación nativa y guárdala en tu mazo.';
       route = 'PILL_MODAL';
     }
 
@@ -367,7 +618,10 @@ class NotificationService {
       isDelivered: true,
     };
 
-    this.notifyListeners(payload);
+    if (Platform.OS === 'web') {
+      this.notifyListeners(payload);
+      return { payload, granted: true, canAskAgain: true };
+    }
 
     try {
       await Notifications.scheduleNotificationAsync({
@@ -377,16 +631,13 @@ class NotificationService {
           data: { route: payload.route },
           sound: 'default',
         },
-        trigger:
-          Platform.OS === 'android'
-            ? { channelId: 'flashlens-alerts' }
-            : null,
+        trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,
       });
     } catch (e) {
       console.warn('Error disparando notificación nativa de prueba:', e);
     }
 
-    return payload;
+    return { payload, granted: true, canAskAgain: true };
   }
 
   public addListener(callback: (notification: LocalNotificationPayload) => void) {
@@ -398,23 +649,67 @@ class NotificationService {
 
   public addNavigationListener(callback: (route: string, data?: any) => void) {
     this.navigationListeners.push(callback);
+    if (this.pendingNavigationRoute) {
+      const pending = this.pendingNavigationRoute;
+      this.pendingNavigationRoute = null;
+      setTimeout(() => {
+        callback(pending.route, pending.data);
+      }, 0);
+    }
     return () => {
       this.navigationListeners = this.navigationListeners.filter(l => l !== callback);
     };
+  }
+
+  public setPendingModalRoute(route: string, data?: any): void {
+    this.pendingModalRoute = { route, data };
+  }
+
+  public consumePendingModalRoute(): { route: string; data?: any } | null {
+    const pending = this.pendingModalRoute;
+    this.pendingModalRoute = null;
+    return pending;
   }
 
   private notifyListeners(notification: LocalNotificationPayload) {
     this.listeners.forEach(cb => cb(notification));
   }
 
-  public notifyNavigationListeners(route: string, data?: any) {
+  public dispatchNavigation(route: string, data?: any): void {
+    if (route === 'PILL_MODAL' || route === 'REVIEW_MODAL') {
+      this.setPendingModalRoute(route, data);
+    }
+    if (this.navigationListeners.length === 0) {
+      this.pendingNavigationRoute = { route, data };
+      return;
+    }
     this.navigationListeners.forEach(cb => cb(route, data));
   }
 
+  public notifyNavigationListeners(route: string, data?: any) {
+    this.dispatchNavigation(route, data);
+  }
+
+  public async getScheduledCount(): Promise<number> {
+    if (Platform.OS === 'web') return 0;
+    try {
+      const all = await Notifications.getAllScheduledNotificationsAsync();
+      return all.length;
+    } catch {
+      return 0;
+    }
+  }
+
   public async cancelAll(): Promise<void> {
+    this.scheduledLivesFullId = null;
+    this.pendingModalRoute = null;
+    this.pendingNavigationRoute = null;
     try {
       await AsyncStorage.removeItem(NOTIFICATIONS_STORAGE_KEY);
-      await Notifications.cancelAllScheduledNotificationsAsync();
+      if (Platform.OS !== 'web') {
+        await Notifications.cancelAllScheduledNotificationsAsync();
+        await Notifications.dismissAllNotificationsAsync().catch(() => {});
+      }
     } catch (e) {
       console.error('Error cancelando notificaciones:', e);
     }

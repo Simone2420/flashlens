@@ -52,7 +52,7 @@ interface UserState {
   setTargetLanguage: (lang: TargetLanguage) => void;
   setLearningPace: (pace: LearningPace) => void;
   setDiagnosedLevel: (level: CEFRLevel) => void;
-  toggleNotifications: (enabled?: boolean) => void;
+  toggleNotifications: (enabled?: boolean) => Promise<{ enabled: boolean; granted: boolean; canAskAgain: boolean }>;
   completeOnboarding: () => void;
   completeSpotlightTour: () => void;
   pauseSpeakingFor15Min: () => void;
@@ -207,6 +207,9 @@ export const useUserStore = create<UserState>()(
         };
 
         set({ lives: updatedLives });
+        if (isFull) {
+          notificationService.cancelLivesFull().catch(() => {});
+        }
         const nowLocal = new Date();
         const todayLocalStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
         const dailyXp = profile.lastDailyXpDate === todayLocalStr ? (profile.dailyXp || 0) : 0;
@@ -222,6 +225,7 @@ export const useUserStore = create<UserState>()(
           nextRegenerationAt: null,
         };
         set({ lives: fullLives });
+        notificationService.cancelLivesFull().catch(() => {});
         const nowLocal = new Date();
         const todayLocalStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
         const dailyXp = profile.lastDailyXpDate === todayLocalStr ? (profile.dailyXp || 0) : 0;
@@ -232,6 +236,7 @@ export const useUserStore = create<UserState>()(
       },
 
       addXP: (amount: number) => {
+        let crossedDailyGoal = false;
         set(state => {
           const now = new Date();
           const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -252,19 +257,23 @@ export const useUserStore = create<UserState>()(
           let celebration = state.pendingCelebration;
           // Si cruza la meta diaria de 50 XP por primera vez HOY
           if (oldDailyXp < 50 && newDailyXp >= 50) {
+            crossedDailyGoal = true;
             celebration = {
               visible: true,
               streak: state.profile.currentStreak || 1,
               xpEarned: amount,
-              title: '🎯 ¡META DIARIA DE 50 XP ALCANZADA!',
-              message: '¡Excelente trabajo! Has completado tu objetivo de estudio diario.',
+              title: '¡META DIARIA DE 50 XP ALCANZADA!',
+              message: 'Excelente trabajo. Has completado tu objetivo de estudio diario.',
             };
-            notificationService.syncDailyNotificationSchedule().catch(() => {});
           }
 
           widgetService.syncWidgetData(updatedProfile.currentStreak, state.lives, null as any, newDailyXp);
           return { profile: updatedProfile, pendingCelebration: celebration };
         });
+
+        if (crossedDailyGoal) {
+          notificationService.syncDailyNotificationSchedule().catch(() => {});
+        }
       },
 
       incrementStreak: () => {
@@ -389,19 +398,22 @@ export const useUserStore = create<UserState>()(
         });
       },
 
-      toggleNotifications: (enabled?: boolean) => {
-        set(state => {
-          const nextState = enabled !== undefined ? enabled : !state.profile.notificationsEnabled;
-          notificationService.setEnabled(nextState);
-          authService.getStoredToken().then(token => {
-            if (token) {
-              userApiService.updateProfile({ notificationsEnabled: nextState }).catch(() => {});
-            }
-          });
-          return {
-            profile: { ...state.profile, notificationsEnabled: nextState },
-          };
+      toggleNotifications: async (enabled?: boolean) => {
+        const currentEnabled = Boolean(get().profile.notificationsEnabled);
+        const targetState = enabled !== undefined ? enabled : !currentEnabled;
+        const result = await notificationService.setEnabled(targetState);
+
+        set(state => ({
+          profile: { ...state.profile, notificationsEnabled: result.enabled },
+        }));
+
+        authService.getStoredToken().then(token => {
+          if (token) {
+            userApiService.updateProfile({ notificationsEnabled: result.enabled }).catch(() => {});
+          }
         });
+
+        return result;
       },
 
       completeOnboarding: () => {
@@ -467,6 +479,9 @@ export const useUserStore = create<UserState>()(
               lastLifeLostAt: isFull ? null : new Date(nextTime + (livesToRegen - 1) * intervalMs).toISOString(),
             };
             set({ lives: updatedLives });
+            if (isFull) {
+              notificationService.cancelLivesFull().catch(() => {});
+            }
             widgetService.syncWidgetData(profile.currentStreak, updatedLives, null as any, dailyXp);
             return;
           }
@@ -511,6 +526,9 @@ export const useUserStore = create<UserState>()(
           };
 
           set({ lives: updatedLives });
+          if (isFull) {
+            notificationService.cancelLivesFull().catch(() => {});
+          }
           widgetService.syncWidgetData(profile.currentStreak, updatedLives, null as any, dailyXp);
         }
       },
@@ -557,6 +575,7 @@ export const useUserStore = create<UserState>()(
           }));
           get().checkStreakIntegrity();
           await widgetService.handleUserSwitch(res.user.id);
+          notificationService.syncPreferenceFromProfile(Boolean(get().profile.notificationsEnabled)).catch(() => {});
           widgetService.syncWidgetData(
             get().profile.currentStreak,
             get().lives,
@@ -580,6 +599,7 @@ export const useUserStore = create<UserState>()(
             isOnboarded: true,
           }));
           await widgetService.handleUserSwitch(res.user.id);
+          notificationService.syncPreferenceFromProfile(Boolean(get().profile.notificationsEnabled)).catch(() => {});
           widgetService.syncWidgetData(
             res.user.currentStreak,
             get().lives,
@@ -604,6 +624,7 @@ export const useUserStore = create<UserState>()(
           }));
           get().checkStreakIntegrity();
           await widgetService.handleUserSwitch(res.user.id);
+          notificationService.syncPreferenceFromProfile(Boolean(get().profile.notificationsEnabled)).catch(() => {});
           widgetService.syncWidgetData(
             get().profile.currentStreak,
             get().lives,
@@ -714,6 +735,7 @@ export const useUserStore = create<UserState>()(
           pendingCelebration: null,
         });
         widgetService.clearWidgetsOnLogout().catch(() => {});
+        notificationService.cancelAll().catch(() => {});
       },
 
       logout: () => {
@@ -732,6 +754,7 @@ export const useUserStore = create<UserState>()(
           pendingCelebration: null,
         });
         widgetService.clearWidgetsOnLogout().catch(() => {});
+        notificationService.cancelAll().catch(() => {});
       },
 
       // 🛡️ Métodos del Motor RBAC

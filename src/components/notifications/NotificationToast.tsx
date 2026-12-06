@@ -6,13 +6,11 @@ import {
   TouchableOpacity,
   Animated,
 } from 'react-native';
-import { useRouter } from 'expo-router';
 import { Bell, X } from 'lucide-react-native';
 import { notificationService, LocalNotificationPayload } from '../../services/notificationService';
-import { SPACING, SHADOWS } from '../../constants/theme';
+import { SHADOWS } from '../../constants/theme';
 
 export const NotificationToast: React.FC = () => {
-  const router = useRouter();
   const [currentNotif, setCurrentNotif] = useState<LocalNotificationPayload | null>(null);
   const slideAnim = useState(new Animated.Value(-120))[0];
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -55,14 +53,7 @@ export const NotificationToast: React.FC = () => {
 
   const handlePress = () => {
     if (currentNotif?.route) {
-      if (currentNotif.route.startsWith('/')) {
-        router.push(currentNotif.route as any);
-      } else if (currentNotif.route === 'STREAK_DANGER' || currentNotif.route === 'STREAK_EMERGENCY') {
-        router.push('/(tabs)/roadmap' as any);
-      } else {
-        router.push('/(tabs)' as any);
-        notificationService.notifyNavigationListeners(currentNotif.route, currentNotif.data);
-      }
+      notificationService.dispatchNavigation(currentNotif.route, currentNotif.data);
     }
     hideToast();
   };
