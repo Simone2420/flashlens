@@ -176,11 +176,54 @@ class FlashcardApiService {
     return transformFlashcardFromBackend(res);
   }
   public async getHubSummary(): Promise<HubSummaryResponse> {
-    return apiClient.get<HubSummaryResponse>('/flashcards/hub-summary');
+    const res = await apiClient.get<any>('/flashcards/hub-summary');
+    return {
+      total_cards: Number(res?.total_cards ?? res?.counts?.all ?? 0),
+      total_due: Number(res?.total_due ?? 0),
+      batch_limit: Number(res?.batch_limit ?? res?.pace_limit ?? 15),
+      avalanche_active: Boolean(res?.avalanche_active ?? res?.avalanche_mode),
+      learning_pace: res?.learning_pace || 'MEDIUM',
+      mazo_front_mode: res?.mazo_front_mode || 'ENGLISH_IMAGE',
+      mazo_minimal_mode: Boolean(res?.mazo_minimal_mode),
+      career_track: res?.career_track || null,
+    };
   }
 
   public async getHierarchy(): Promise<HierarchyMegaCategory[]> {
-    return apiClient.get<HierarchyMegaCategory[]>('/flashcards/hierarchy');
+    const res = await apiClient.get<any>('/flashcards/hierarchy');
+    if (Array.isArray(res)) return res;
+    if (Array.isArray(res?.categories)) return res.categories;
+    const tree = res?.hierarchy || {};
+    const megaMap: Record<string, { total_cards: number; due_cards: number; subs: Record<string, any> }> = {};
+    for (const [lvl, megas] of Object.entries<any>(tree)) {
+      for (const [megaName, subs] of Object.entries<any>(megas || {})) {
+        const m = (megaMap[megaName] ||= { total_cards: 0, due_cards: 0, subs: {} });
+        for (const [subName, counts] of Object.entries<any>(subs || {})) {
+          const total = Number(counts?.total_count ?? 0);
+          const vocab = Number(counts?.words_count ?? 0);
+          const phrase = Number(counts?.phrases_count ?? 0);
+          m.total_cards += total;
+          const s = (m.subs[subName] ||= {
+            name: subName,
+            total_cards: 0,
+            due_cards: 0,
+            vocabulary_count: 0,
+            phrase_count: 0,
+            cefr_levels: [],
+          });
+          s.total_cards += total;
+          s.vocabulary_count += vocab;
+          s.phrase_count += phrase;
+          if (!s.cefr_levels.includes(lvl)) s.cefr_levels.push(lvl);
+        }
+      }
+    }
+    return Object.entries(megaMap).map(([mega_category, v]) => ({
+      mega_category,
+      total_cards: v.total_cards,
+      due_cards: v.due_cards,
+      subcategories: Object.values(v.subs),
+    }));
   }
 
   public async getPaginatedDue(params: {
@@ -193,7 +236,7 @@ class FlashcardApiService {
     const qs = new URLSearchParams();
     if (params.limit !== undefined) qs.append('limit', String(params.limit));
     if (params.cardTypeFilter && params.cardTypeFilter !== 'ALL') {
-      qs.append('card_type_filter', params.cardTypeFilter);
+      qs.append('card_type_filter', params.cardTypeFilter === 'VOCABULARY' ? 'WORDS' : params.cardTypeFilter);
     }
     if (params.subCategories && params.subCategories.length > 0) {
       qs.append('sub_categories', params.subCategories.join(','));

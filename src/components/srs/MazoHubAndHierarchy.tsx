@@ -56,7 +56,11 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
       setHierarchy(hier);
       setCustomDecks(decks);
       if (hier.length > 0) {
-        setExpandedMegas({ [hier[0].mega_category]: true });
+        const expanded: Record<string, boolean> = {};
+        hier.forEach((m) => {
+          expanded[m.mega_category] = true;
+        });
+        setExpandedMegas(expanded);
       }
     } catch {
       // fallback offline
@@ -87,10 +91,40 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
     );
   };
 
+  const effectiveHierarchy = useMemo<HierarchyMegaCategory[]>(() => {
+    if (hierarchy.length > 0) return hierarchy;
+    const megaMap: Record<string, { total_cards: number; due_cards: number; subs: Record<string, any> }> = {};
+    for (const c of allCards) {
+      const lvl = (c.cefrLevel || (c.cardType === 'PHRASE' ? 'A2' : 'A1')).toUpperCase();
+      const mega = c.megaCategory || 'Vocabulario General';
+      const sub = c.subCategory || c.conceptCategory || 'General';
+      const m = (megaMap[mega] ||= { total_cards: 0, due_cards: 0, subs: {} });
+      m.total_cards += 1;
+      const s = (m.subs[sub] ||= {
+        name: sub,
+        total_cards: 0,
+        due_cards: 0,
+        vocabulary_count: 0,
+        phrase_count: 0,
+        cefr_levels: [],
+      });
+      s.total_cards += 1;
+      if (c.cardType === 'PHRASE') s.phrase_count += 1;
+      else s.vocabulary_count += 1;
+      if (!s.cefr_levels.includes(lvl)) s.cefr_levels.push(lvl);
+    }
+    return Object.entries(megaMap).map(([mega_category, v]) => ({
+      mega_category,
+      total_cards: v.total_cards,
+      due_cards: v.due_cards,
+      subcategories: Object.values(v.subs),
+    }));
+  }, [hierarchy, allCards]);
+
   const filteredCardsForSelection = useMemo(() => {
     if (selectedSubs.length === 0) return [];
     return allCards.filter((c) => {
-      const sub = c.subCategory || 'General';
+      const sub = c.subCategory || c.conceptCategory || 'General';
       if (!selectedSubs.includes(sub)) return false;
       if (filterType === 'VOCABULARY' && c.cardType === 'PHRASE') return false;
       if (filterType === 'PHRASE' && c.cardType !== 'PHRASE') return false;
@@ -101,7 +135,7 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
   const cardsGroupedBySub = useMemo(() => {
     const groups: Record<string, Flashcard[]> = {};
     for (const c of filteredCardsForSelection) {
-      const sub = c.subCategory || 'General';
+      const sub = c.subCategory || c.conceptCategory || 'General';
       if (!groups[sub]) groups[sub] = [];
       groups[sub].push(c);
     }
@@ -281,8 +315,8 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
             ))}
           </View>
 
-          {hierarchy.map((mega) => {
-            const isOpen = !!expandedMegas[mega.mega_category];
+          {effectiveHierarchy.map((mega) => {
+            const isOpen = expandedMegas[mega.mega_category] ?? true;
             const visibleSubs = mega.subcategories.filter(
               (s) => mixLevels || s.cefr_levels.length === 0 || s.cefr_levels.includes(levelTab)
             );

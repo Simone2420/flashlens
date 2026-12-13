@@ -408,19 +408,33 @@ export default function RoadmapScreen() {
           {/* ========================================================
               PREÁMBULO DE CARRERA A1 -> A2 (P1-P2)
              ======================================================== */}
-          {nodes.some((n) => n.nodeType === 'CAREER_PREAMBLE' || n.id.startsWith('a2_preamble_')) && (
+          {nodes.some((n) => n.nodeType === 'CAREER_PREAMBLE' || n.id.startsWith('preamble_') || n.id.startsWith('a2_preamble_')) ? (
             <View style={{ width: '100%', backgroundColor: '#E6F4EA', borderWidth: 2, borderColor: '#047857', borderRadius: 16, padding: 12, marginBottom: 16, alignItems: 'center' }}>
               <Text style={{ fontSize: 10, fontWeight: '900', color: '#065F46', marginBottom: 8 }}>
                 PUENTE A1 → A2 • PREÁMBULO DE CARRERA ({profile.careerTrack || 'GENERAL'})
               </Text>
               <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
                 {nodes
-                  .filter((n) => n.nodeType === 'CAREER_PREAMBLE' || n.id.startsWith('a2_preamble_'))
+                  .filter((n) => n.nodeType === 'CAREER_PREAMBLE' || n.id.startsWith('preamble_') || n.id.startsWith('a2_preamble_'))
                   .map((pNode) => (
                     <RoadmapNodeItem key={pNode.id} node={pNode} onPress={handleSelectNode} />
                   ))}
               </View>
             </View>
+          ) : (
+            <TouchableOpacity
+              onPress={() => setShowCareerModal(true)}
+              style={{ width: '100%', backgroundColor: '#FFFDF7', borderWidth: 2, borderStyle: 'dashed', borderColor: '#047857', borderRadius: 16, padding: 12, marginBottom: 16, alignItems: 'center' }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
+                🎯 Activa tu Preámbulo de Carrera (P1–P2) y Lecciones A2 Especialistas
+              </Text>
+              <View style={{ marginTop: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#FFD400', borderWidth: 2, borderColor: '#000', borderRadius: 10 }}>
+                <Text style={{ fontSize: 11, fontWeight: '900', color: '#000' }}>
+                  Elegir carrera (Salud, Tech, Negocios, Ambiental)
+                </Text>
+              </View>
+            </TouchableOpacity>
           )}
 
           {/* ========================================================
