@@ -8,6 +8,8 @@ import {
   CardType,
   ConceptCategory,
   PartOfSpeech,
+  CareerTrack,
+  MazoFrontMode,
 } from '../../types';
 
 /**
@@ -49,6 +51,12 @@ export function transformFlashcardFromBackend(raw: any): Flashcard {
     isFavorite: Boolean(raw.is_favorite),
     curationStatus: raw.curation_status || 'OFFICIAL',
     contributedByUserId: raw.contributed_by_user_id || undefined,
+    cefrLevel: raw.cefr_level || raw.cefrLevel || null,
+    megaCategory: raw.mega_category || raw.megaCategory || null,
+    subCategory: raw.sub_category || raw.subCategory || null,
+    sourceNodeId: raw.source_node_id ? String(raw.source_node_id) : null,
+    verbForms: raw.verb_forms || raw.verbForms || null,
+    customLocalImageUrl: raw.custom_local_image_url || raw.customLocalImageUrl || null,
   };
 }
 
@@ -109,6 +117,11 @@ export function transformUserProfileFromBackend(raw: any): UserProfile {
     learningPace: raw.learning_pace || 'MEDIUM',
     diagnosedLevel: (raw.diagnosed_level as CEFRLevel) || 'A1',
     hasCompletedDiagnostic: Boolean(raw.has_completed_diagnostic),
+    stage: raw.stage || null,
+    careerTrack: (raw.career_track as CareerTrack) || null,
+    goal: raw.goal || null,
+    mazoFrontMode: (raw.mazo_front_mode as MazoFrontMode) || 'ENGLISH_IMAGE',
+    mazoMinimalMode: Boolean(raw.mazo_minimal_mode),
     completedLessonsCount: Number(raw.completed_lessons_count ?? 0),
     notificationsEnabled: Boolean(raw.notifications_enabled),
     createdAt: raw.created_at || new Date().toISOString(),
@@ -160,6 +173,8 @@ export function transformRoadmapNodeFromBackend(raw: any): RoadmapNode {
     totalSublessons: Number(raw.total_sublessons ?? 0),
     completedSublessons: Number(raw.completed_sublessons ?? 0),
     pendingMistakesCount: Number(raw.pending_mistakes_count ?? 0),
+    nodeType: (raw.node_type as 'CORE' | 'CAREER_PREAMBLE') || 'CORE',
+    careerTrack: (raw.career_track as CareerTrack) || null,
     sublessons: Array.isArray(raw.sublessons)
       ? raw.sublessons.map(transformSublessonFromBackend)
       : undefined,
@@ -218,6 +233,8 @@ export function transformSublessonFromBackend(raw: any): Sublesson {
           contrastExamples: Array.isArray(exp.contrast_examples) ? exp.contrast_examples : undefined,
           commonPitfalls: Array.isArray(exp.common_pitfalls) ? exp.common_pitfalls : undefined,
           audioSampleUrl: exp.audio_sample_url || undefined,
+          imageUrl: exp.image_url || null,
+          visualDialogue: Array.isArray(exp.visual_dialogue) ? exp.visual_dialogue : null,
         }))
       : undefined,
     questions: Array.isArray(raw.questions)

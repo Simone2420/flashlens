@@ -26,6 +26,7 @@ import { COLORS, SPACING, SHADOWS, BORDER_RADIUS } from '../../src/constants/the
 import { Header } from '../../src/components/common/Header';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RoadmapNodeItem } from '../../src/components/roadmap/RoadmapNodeItem';
+import { CareerProfilingModal } from '../../src/components/onboarding/CareerProfilingModal';
 import { useRoadmapStore } from '../../src/store/useRoadmapStore';
 import { useUserStore } from '../../src/store/useUserStore';
 import { RoadmapNode } from '../../src/types';
@@ -39,6 +40,7 @@ export default function RoadmapScreen() {
   const { profile } = useUserStore();
   const [treeWidth, setTreeWidth] = useState<number>(340);
   const [refreshing, setRefreshing] = useState(false);
+  const [showCareerModal, setShowCareerModal] = useState(false);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -170,6 +172,38 @@ export default function RoadmapScreen() {
           </View>
           <ChevronRight size={18} color="#765A00" />
         </TouchableOpacity>
+
+        {/* Banner de Perfilamiento de Carrera v1.2 */}
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={() => setShowCareerModal(true)}
+          style={[styles.diagBanner, { backgroundColor: '#E6F4EA', borderColor: '#000', borderWidth: 2 }]}
+        >
+          <View style={[styles.diagBannerIcon, { backgroundColor: '#FFF', borderColor: '#000' }]}>
+            <Text style={{ fontSize: 18 }}>🎯</Text>
+          </View>
+          <View style={styles.diagBannerText}>
+            <Text style={styles.diagBannerTitle}>Contexto de Carrera & Ritmo (v1.2)</Text>
+            <Text style={styles.diagBannerSubtitle}>
+              Área: <Text style={styles.boldPill}>{profile.careerTrack || 'GENERAL'}</Text> • Etapa:{' '}
+              <Text style={styles.boldPill}>{profile.stage || 'Sin definir'}</Text>
+            </Text>
+          </View>
+          <ChevronRight size={18} color="#000" />
+        </TouchableOpacity>
+
+        <CareerProfilingModal
+          visible={showCareerModal}
+          initialStage={profile.stage}
+          initialCareerTrack={profile.careerTrack}
+          initialGoal={profile.goal}
+          initialPace={profile.learningPace}
+          onClose={() => setShowCareerModal(false)}
+          onSave={async (payload) => {
+            await useUserStore.getState().updatePreferences(payload);
+            await useRoadmapStore.getState().fetchTreeFromApi();
+          }}
+        />
 
         {/* Banner de Repaso Inteligente (Banco de Errores) */}
         {totalPendingMistakes > 0 && (

@@ -10,7 +10,11 @@ export type LearningPace = 'SLOW' | 'MEDIUM' | 'FAST';
 
 export type CEFRLevel = 'A0' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 
-export type CardType = 'VOCABULARY' | 'ABSTRACT';
+export type CardType = 'VOCABULARY' | 'ABSTRACT' | 'PHRASE';
+
+export type CareerTrack = 'HEALTH' | 'TECH' | 'BUSINESS' | 'ENV' | 'GENERAL';
+
+export type MazoFrontMode = 'ENGLISH_IMAGE' | 'SPANISH_IMAGE' | 'IMAGE_ONLY';
 
 export type PartOfSpeech =
   | 'NOUN'
@@ -159,6 +163,11 @@ export interface UserProfile {
   learningPace: LearningPace;
   diagnosedLevel: CEFRLevel;
   hasCompletedDiagnostic?: boolean;
+  stage?: string | null;
+  careerTrack?: CareerTrack | null;
+  goal?: string | null;
+  mazoFrontMode?: MazoFrontMode;
+  mazoMinimalMode?: boolean;
   completedLessonsCount: number;
   notificationsEnabled: boolean;
   lastActivityAt?: string | null;
@@ -194,6 +203,12 @@ export interface Flashcard {
   mnemonicHint?: string;
   literalMeaning?: string;
   grammarFormula?: string;
+  cefrLevel?: string | null;
+  megaCategory?: string | null;
+  subCategory?: string | null;
+  sourceNodeId?: string | null;
+  verbForms?: { base?: string; past?: string; participle?: string } | null;
+  customLocalImageUrl?: string | null;
   commonMistake?: string;
   collocations?: string[];
   imageUrl: string;
@@ -284,6 +299,8 @@ export interface SublessonExplanation {
   contrastExamples?: ContrastExample[];
   commonPitfalls?: CommonPitfallItem[];
   audioSampleUrl?: string;
+  imageUrl?: string | null;
+  visualDialogue?: { speaker: string; en: string; es: string; side?: 'left' | 'right' }[] | null;
 }
 
 export interface SublessonQuestionItem {
@@ -332,6 +349,8 @@ export interface RoadmapNode {
   totalSublessons: number;
   completedSublessons: number;
   pendingMistakesCount?: number;
+  nodeType?: 'CORE' | 'CAREER_PREAMBLE';
+  careerTrack?: CareerTrack | null;
   sublessons?: Sublesson[];
 }
 
@@ -409,4 +428,54 @@ export interface DailyPill {
   mnemonicHint: string;
   grammarFormula?: string;
   imageUrl?: string;
+}
+
+export interface HubSummaryResponse {
+  total_cards: number;
+  total_due: number;
+  batch_limit: number;
+  avalanche_active: boolean;
+  learning_pace: LearningPace;
+  mazo_front_mode: MazoFrontMode;
+  mazo_minimal_mode: boolean;
+  career_track: CareerTrack | null;
+}
+
+export interface HierarchySubcategory {
+  name: string;
+  total_cards: number;
+  due_cards: number;
+  vocabulary_count: number;
+  phrase_count: number;
+  cefr_levels: string[];
+}
+
+export interface HierarchyMegaCategory {
+  mega_category: string;
+  total_cards: number;
+  due_cards: number;
+  subcategories: HierarchySubcategory[];
+}
+
+export interface CustomDeckItem {
+  id: string;
+  template_id: string;
+  custom_name: string;
+  signature_hash: string;
+  definition: {
+    subcategories: string[];
+    filter_type: string;
+    excluded_card_ids: string[];
+  };
+  usage_count: number;
+  reused_template?: boolean;
+  created_at?: string;
+}
+
+export interface PaginatedDueResponse {
+  cards: any[];
+  total_due: number;
+  batch_limit: number;
+  returned_count: number;
+  avalanche_active: boolean;
 }

@@ -180,6 +180,14 @@ class RoadmapApiService {
       lifeRestored: Boolean(res?.life_restored),
     };
   }
+  public async saveSublessonPhrases(
+    sublessonId: string,
+    phrases: { target_word: string; native_translation: string; context_sentence?: string }[]
+  ): Promise<{ saved_count: number; skipped_duplicates: number }> {
+    return apiClient.post(`/roadmap/sublessons/${sublessonId}/save-phrases`, {
+      phrases,
+    });
+  }
 }
 
 export const roadmapApiService = new RoadmapApiService();

@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  Image,
 } from 'react-native';
 import {
   Sparkles,
@@ -22,6 +23,7 @@ import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
 import { SublessonExplanation, LearningPace } from '../../types';
 import { COLORS, SPACING, SHADOWS, BORDER_RADIUS } from '../../constants/theme';
+import { roadmapApiService } from '../../services/api/roadmapApiService';
 
 interface TheoryExplanationCardProps {
   explanation: SublessonExplanation;
@@ -59,6 +61,18 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
   // Obtiene errores comunes
   const pitfalls = explanation.commonPitfalls || [];
   const mainPitfall = pitfalls.length > 0 ? pitfalls[0] : null;
+  const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
+
+  const handleSavePhrase = async (key: string, en: string, es: string) => {
+    try {
+      await roadmapApiService.saveSublessonPhrases(explanation.sublessonId, [
+        { target_word: en, native_translation: es, context_sentence: en },
+      ]);
+      setSavedKeys((prev) => ({ ...prev, [key]: true }));
+    } catch {
+      setSavedKeys((prev) => ({ ...prev, [key]: true }));
+    }
+  };
 
   return (
     <ScrollView
@@ -95,6 +109,69 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
 
         <Text style={styles.mainTitle}>{explanation.title}</Text>
       </View>
+
+      {explanation.imageUrl ? (
+        <View style={{ marginBottom: 12, borderWidth: 2, borderColor: '#000', overflow: 'hidden' }}>
+          <Image
+            source={{ uri: explanation.imageUrl }}
+            style={{ width: '100%', height: 160 }}
+            resizeMode="cover"
+          />
+        </View>
+      ) : null}
+
+      {explanation.visualDialogue && explanation.visualDialogue.length > 0 ? (
+        <View style={{ marginBottom: 14, padding: 10, borderWidth: 2, borderColor: '#000', backgroundColor: '#FFFDF7', gap: 8 }}>
+          <Text style={{ fontSize: 10, fontWeight: '900', color: '#555' }}>💬 DIÁLOGO VISUAL</Text>
+          {explanation.visualDialogue.map((line, idx) => {
+            const key = `dlg_${idx}`;
+            const isRight = line.side === 'right' || idx % 2 === 1;
+            return (
+              <View
+                key={idx}
+                style={{
+                  padding: 8,
+                  borderWidth: 1,
+                  borderColor: '#000',
+                  borderRadius: 10,
+                  backgroundColor: isRight ? '#E6F4EA' : '#FFF',
+                  marginLeft: isRight ? 18 : 0,
+                  marginRight: isRight ? 0 : 18,
+                }}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <Text style={{ fontSize: 10, fontWeight: '900', color: '#555' }}>{line.speaker}</Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <TouchableOpacity
+                      onPress={() => handleSpeak(line.en)}
+                      style={{ padding: 4, borderWidth: 1, borderColor: '#000', borderRadius: 6, backgroundColor: '#FFF' }}
+                    >
+                      <Volume2 size={12} color="#000" />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleSavePhrase(key, line.en, line.es)}
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 3,
+                        borderWidth: 1,
+                        borderColor: '#000',
+                        borderRadius: 6,
+                        backgroundColor: savedKeys[key] ? '#A7F3D0' : '#FFD400',
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '900', color: '#000' }}>
+                        {savedKeys[key] ? '✓ Guardada' : '+ Frases útiles'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#000' }}>{line.en}</Text>
+                <Text style={{ fontSize: 11, color: '#555' }}>{line.es}</Text>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
 
       {/* 2. EXPLICACIÓN DIDÁCTICA CONCISA */}
       <Text style={styles.mainDescription}>

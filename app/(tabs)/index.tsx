@@ -12,6 +12,7 @@ import {
   Modal,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
+import { MazoHubAndHierarchy } from '../../src/components/srs/MazoHubAndHierarchy';
 import {
   Sparkles,
   Layers,
@@ -283,6 +284,11 @@ export default function HomeScreen() {
         }
       >
         {/* Barra Superior con Feedback y Estado */}
+      <MazoHubAndHierarchy
+        allCards={cards}
+        onStartStudyCards={(_studyCards) => router.push('/srs/review?mode=DUE' as any)}
+        onShowAllCards={() => router.push('/srs/review?mode=ALL' as any)}
+      />
       <View style={styles.topBar}>
         <TouchableOpacity
           activeOpacity={0.8}

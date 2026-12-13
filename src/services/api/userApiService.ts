@@ -124,6 +124,34 @@ class UserApiService {
       nextRegenerationAt: null,
     };
   }
+  public async getPreferences(): Promise<{
+    stage?: string | null;
+    career_track?: string | null;
+    goal?: string | null;
+    learning_pace: string;
+    mazo_front_mode: string;
+    mazo_minimal_mode: boolean;
+  }> {
+    return apiClient.get('/users/preferences');
+  }
+
+  public async updatePreferences(payload: {
+    stage?: string | null;
+    career_track?: string | null;
+    goal?: string | null;
+    learning_pace?: string;
+    mazo_front_mode?: string;
+    mazo_minimal_mode?: boolean;
+  }): Promise<{
+    stage?: string | null;
+    career_track?: string | null;
+    goal?: string | null;
+    learning_pace: string;
+    mazo_front_mode: string;
+    mazo_minimal_mode: boolean;
+  }> {
+    return apiClient.patch('/users/preferences', payload);
+  }
 }
 
 export const userApiService = new UserApiService();

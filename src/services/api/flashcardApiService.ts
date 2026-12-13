@@ -1,5 +1,12 @@
 import { apiClient } from './apiClient';
-import { Flashcard, ReviewRating } from '../../types';
+import {
+  CustomDeckItem,
+  Flashcard,
+  HierarchyMegaCategory,
+  HubSummaryResponse,
+  PaginatedDueResponse,
+  ReviewRating,
+} from '../../types';
 import {
   transformFlashcardFromBackend,
   transformFlashcardToBackend,
@@ -166,6 +173,63 @@ class FlashcardApiService {
    */
   public async reuseCanonical(sourceCardId: string): Promise<Flashcard> {
     const res = await apiClient.post(`/flashcards/catalog/reuse/${sourceCardId}`);
+    return transformFlashcardFromBackend(res);
+  }
+  public async getHubSummary(): Promise<HubSummaryResponse> {
+    return apiClient.get<HubSummaryResponse>('/flashcards/hub-summary');
+  }
+
+  public async getHierarchy(): Promise<HierarchyMegaCategory[]> {
+    return apiClient.get<HierarchyMegaCategory[]>('/flashcards/hierarchy');
+  }
+
+  public async getPaginatedDue(params: {
+    limit?: number;
+    cardTypeFilter?: string;
+    subCategories?: string[];
+    customDeckId?: string;
+    onlyDue?: boolean;
+  } = {}): Promise<PaginatedDueResponse & { cards: Flashcard[] }> {
+    const qs = new URLSearchParams();
+    if (params.limit !== undefined) qs.append('limit', String(params.limit));
+    if (params.cardTypeFilter && params.cardTypeFilter !== 'ALL') {
+      qs.append('card_type_filter', params.cardTypeFilter);
+    }
+    if (params.subCategories && params.subCategories.length > 0) {
+      qs.append('sub_categories', params.subCategories.join(','));
+    }
+    if (params.customDeckId) qs.append('custom_deck_id', params.customDeckId);
+    if (params.onlyDue !== undefined) qs.append('only_due', String(params.onlyDue));
+
+    const res = await apiClient.get<PaginatedDueResponse>(`/reviews/due${qs.toString() ? `?${qs.toString()}` : ''}`);
+    return {
+      ...res,
+      cards: Array.isArray(res?.cards) ? res.cards.map(transformFlashcardFromBackend) : [],
+    };
+  }
+
+  public async listCustomDecks(): Promise<CustomDeckItem[]> {
+    const res = await apiClient.get<CustomDeckItem[]>('/flashcards/custom-decks');
+    return Array.isArray(res) ? res : [];
+  }
+
+  public async createCustomDeck(payload: {
+    custom_name: string;
+    subcategories: string[];
+    filter_type: string;
+    excluded_card_ids: string[];
+  }): Promise<CustomDeckItem> {
+    return apiClient.post<CustomDeckItem>('/flashcards/custom-decks', payload);
+  }
+
+  public async deleteCustomDeck(deckId: string): Promise<void> {
+    await apiClient.delete(`/flashcards/custom-decks/${deckId}`);
+  }
+
+  public async updateCustomPhoto(cardId: string, customLocalImageUrl: string | null): Promise<Flashcard> {
+    const res = await apiClient.patch(`/flashcards/${cardId}/custom-photo`, {
+      custom_local_image_url: customLocalImageUrl,
+    });
     return transformFlashcardFromBackend(res);
   }
 }

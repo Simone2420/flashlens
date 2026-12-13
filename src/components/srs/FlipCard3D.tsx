@@ -21,11 +21,12 @@ import Animated, {
 import { Volume2, RotateCw, Eye, Star } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { COLORS, SPACING } from '../../constants/theme';
-import { Flashcard, ReviewRating } from '../../types';
+import { Flashcard, MazoFrontMode, ReviewRating } from '../../types';
 import { AudioService } from '../../services/audioService';
 import { Badge } from '../common/Badge';
 import { useRoadmapStore } from '../../store/useRoadmapStore';
 import { useFlashcardStore } from '../../store/useFlashcardStore';
+import { useUserStore } from '../../store/useUserStore';
 
 export const getCardEmoji = (card: Flashcard) => {
   const w = (card.targetWord || '').toLowerCase();
@@ -198,8 +199,84 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
     AudioService.speak(text, 'en-US');
   };
 
+  const { profile, updatePreferences } = useUserStore();
+  const [frontMode, setFrontMode] = useState<MazoFrontMode>(profile.mazoFrontMode || 'ENGLISH_IMAGE');
+  const [minimalMode, setMinimalMode] = useState<boolean>(
+    frontMode === 'IMAGE_ONLY' ? false : Boolean(profile.mazoMinimalMode)
+  );
+
+  const handleFrontModeChange = async (mode: MazoFrontMode) => {
+    setFrontMode(mode);
+    if (mode === 'IMAGE_ONLY') setMinimalMode(false);
+    try {
+      await updatePreferences({
+        mazo_front_mode: mode,
+        mazo_minimal_mode: mode === 'IMAGE_ONLY' ? false : minimalMode,
+      });
+    } catch {
+      // ignore offline
+    }
+  };
+
+  const handleMinimalToggle = async () => {
+    if (frontMode === 'IMAGE_ONLY') return;
+    const next = !minimalMode;
+    setMinimalMode(next);
+    try {
+      await updatePreferences({ mazo_minimal_mode: next });
+    } catch {
+      // ignore offline
+    }
+  };
+
+  const effectiveImage = card.customLocalImageUrl || card.imageUrl;
+
   return (
     <View style={styles.container}>
+      {/* Barra de Modos v1.2 */}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', width: '100%', marginBottom: 8, gap: 6 }}>
+        <View style={{ flexDirection: 'row', gap: 4 }}>
+          {(
+            [
+              { id: 'ENGLISH_IMAGE', label: 'EN+Img' },
+              { id: 'SPANISH_IMAGE', label: 'ES+Img' },
+              { id: 'IMAGE_ONLY', label: 'Solo Img' },
+            ] as const
+          ).map((m) => (
+            <TouchableOpacity
+              key={m.id}
+              onPress={() => handleFrontModeChange(m.id)}
+              style={{
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderWidth: 1,
+                borderColor: '#000',
+                borderRadius: 6,
+                backgroundColor: frontMode === m.id ? '#FFD400' : '#FFF',
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: '900', color: '#000' }}>{m.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <TouchableOpacity
+          disabled={frontMode === 'IMAGE_ONLY'}
+          onPress={handleMinimalToggle}
+          style={{
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderWidth: 1,
+            borderColor: '#000',
+            borderRadius: 6,
+            backgroundColor: frontMode === 'IMAGE_ONLY' ? '#F3F4F6' : minimalMode ? '#000' : '#FFF',
+          }}
+        >
+          <Text style={{ fontSize: 10, fontWeight: '800', color: frontMode === 'IMAGE_ONLY' ? '#9CA3AF' : minimalMode ? '#FFF' : '#000' }}>
+            {frontMode === 'IMAGE_ONLY' ? 'Min (N/A)' : minimalMode ? 'Min: ON' : 'Min: OFF'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       {/* Contenedor de la Tarjeta Flip */}
       <View style={styles.cardWrapper}>
         {/* LADO A: ESTÍMULO VISUAL & AUDITIVO (Texto oculto) */}

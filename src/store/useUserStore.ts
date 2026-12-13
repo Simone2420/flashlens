@@ -72,6 +72,14 @@ interface UserState {
   revokeRole: (role: RoleCode) => void;
   setRoleForDemo: (role: RoleCode) => void;
   getAvailableAudioSpeeds: () => number[];
+  updatePreferences: (payload: {
+    stage?: string | null;
+    career_track?: string | null;
+    goal?: string | null;
+    learning_pace?: string;
+    mazo_front_mode?: string;
+    mazo_minimal_mode?: boolean;
+  }) => Promise<void>;
 }
 
 const initialRbac = rbacService.createDefaultUserRoles('user-demo-1');
@@ -861,6 +869,22 @@ export const useUserStore = create<UserState>()(
 
       dismissCelebration: () => {
         set({ pendingCelebration: null });
+      },
+
+      updatePreferences: async (payload) => {
+        const res = await userApiService.updatePreferences(payload);
+        set((state) => ({
+          profile: {
+            ...state.profile,
+            stage: res.stage ?? state.profile.stage,
+            careerTrack: (res.career_track as any) ?? state.profile.careerTrack,
+            goal: res.goal ?? state.profile.goal,
+            learningPace: (res.learning_pace as LearningPace) || state.profile.learningPace,
+            mazoFrontMode: (res.mazo_front_mode as any) || state.profile.mazoFrontMode,
+            mazoMinimalMode:
+              res.mazo_front_mode === 'IMAGE_ONLY' ? false : Boolean(res.mazo_minimal_mode),
+          },
+        }));
       },
     }),
     {
