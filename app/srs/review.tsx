@@ -22,7 +22,7 @@ import { ProgressBar } from '../../src/components/common/ProgressBar';
 export default function SRSReviewScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { mode = 'DUE' } = useLocalSearchParams<{ mode?: 'DUE' | 'HARD' | 'FAVORITES' | 'ALL' }>();
+  const { mode = 'DUE', ids } = useLocalSearchParams<{ mode?: 'DUE' | 'HARD' | 'FAVORITES' | 'ALL'; ids?: string }>();
 
   const { cards, reviewCard, getDueCards } = useFlashcardStore();
   const { isLoggedIn, isOnboarded, addXP, registerDailyActivity } = useUserStore();
@@ -32,6 +32,12 @@ export default function SRSReviewScreen() {
   // Estabilizar los IDs de la sesión para que alternar favoritos o calificar
   // tarjetas no desplace ni expulse la tarjeta actual durante el repaso activo
   const [sessionDeckIds, setSessionDeckIds] = useState<string[]>(() => {
+    if (ids && typeof ids === 'string') {
+      const requested = ids.split(',').map((s) => s.trim()).filter(Boolean);
+      const validIds = new Set(cards.map((c) => c.id));
+      const matched = requested.filter((id) => validIds.has(id));
+      if (matched.length > 0) return matched;
+    }
     let initialDeck: Flashcard[] = [];
     if (mode === 'FAVORITES') {
       initialDeck = cards.filter(c => c.isFavorite);

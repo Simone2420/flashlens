@@ -406,6 +406,24 @@ export default function RoadmapScreen() {
           </View>
 
           {/* ========================================================
+              PREÁMBULO DE CARRERA A1 -> A2 (P1-P2)
+             ======================================================== */}
+          {nodes.some((n) => n.nodeType === 'CAREER_PREAMBLE' || n.id.startsWith('a2_preamble_')) && (
+            <View style={{ width: '100%', backgroundColor: '#E6F4EA', borderWidth: 2, borderColor: '#047857', borderRadius: 16, padding: 12, marginBottom: 16, alignItems: 'center' }}>
+              <Text style={{ fontSize: 10, fontWeight: '900', color: '#065F46', marginBottom: 8 }}>
+                PUENTE A1 → A2 • PREÁMBULO DE CARRERA ({profile.careerTrack || 'GENERAL'})
+              </Text>
+              <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
+                {nodes
+                  .filter((n) => n.nodeType === 'CAREER_PREAMBLE' || n.id.startsWith('a2_preamble_'))
+                  .map((pNode) => (
+                    <RoadmapNodeItem key={pNode.id} node={pNode} onPress={handleSelectNode} />
+                  ))}
+              </View>
+            </View>
+          )}
+
+          {/* ========================================================
               SECCIÓN 2: CONSOLIDACIÓN A2 (10 NODOS)
              ======================================================== */}
           <View style={styles.sectionBannerA2}>

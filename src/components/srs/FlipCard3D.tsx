@@ -337,9 +337,9 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
               </View>
 
               {/* Capa Superior: Imagen real montada con transición suave */}
-              {card.imageUrl && !hasImageError ? (
+              {!minimalMode && effectiveImage && !hasImageError ? (
                 <ExpoImage
-                  source={{ uri: card.imageUrl }}
+                  source={{ uri: effectiveImage }}
                   style={[styles.cardImage, StyleSheet.absoluteFillObject]}
                   contentFit="cover"
                   transition={250}
@@ -348,6 +348,14 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                 />
               ) : null}
             </View>
+
+            {frontMode !== 'IMAGE_ONLY' && (
+              <View style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#000', borderRadius: 8, marginBottom: 6, alignItems: 'center' }}>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: '#000' }}>
+                  {frontMode === 'SPANISH_IMAGE' ? card.nativeTranslation : card.targetWord}
+                </Text>
+              </View>
+            )}
 
             <View style={styles.stimulusFooter}>
               <View style={styles.promptBadge}>
@@ -416,9 +424,9 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
             >
               {/* Micro-Avatar Visual de Asociación */}
               <View style={styles.revelationAvatarRow}>
-                {card.imageUrl && !hasImageError ? (
+                {effectiveImage && !hasImageError ? (
                   <ExpoImage
-                    source={{ uri: card.imageUrl }}
+                    source={{ uri: effectiveImage }}
                     style={styles.revelationThumb}
                     contentFit="cover"
                     cachePolicy="memory-disk"

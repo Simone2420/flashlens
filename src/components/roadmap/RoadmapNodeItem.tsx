@@ -213,6 +213,12 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
         >
           {node.title}
         </Text>
+        {([11, 16, 17].includes(node.orderIndex) ||
+          ['a2_node_11', 'a2_node_16', 'a2_node_17'].includes(node.id)) && (
+          <View style={{ marginTop: 3, paddingHorizontal: 6, paddingVertical: 1, backgroundColor: '#E6F4EA', borderWidth: 1, borderColor: '#059669', borderRadius: 8 }}>
+            <Text style={{ fontSize: 8, fontWeight: '900', color: '#065F46' }}>🎯 Área</Text>
+          </View>
+        )}
       </View>
     </View>
   );

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { CareerProfilingModal } from '../../src/components/onboarding/CareerProfilingModal';
 import {
   View,
   Text,
@@ -74,6 +75,7 @@ export default function ProfileScreen() {
   const [isFeedbackModalVisible, setIsFeedbackModalVisible] = useState(false);
   const [showWidgetHowTo, setShowWidgetHowTo] = useState(false);
   const [isEditProfileVisible, setIsEditProfileVisible] = useState(false);
+  const [showCareerModal, setShowCareerModal] = useState(false);
   const [editFullName, setEditFullName] = useState(profile.fullName || profile.username || '');
   const [editAge, setEditAge] = useState(profile.age ? String(profile.age) : '24');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -430,6 +432,45 @@ export default function ProfileScreen() {
             </View>
             {profile.learningPace === 'FAST' && <CheckCircle2 size={18} color="#765A00" />}
           </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setShowCareerModal(true)}
+            style={{
+              marginTop: 10,
+              padding: 12,
+              borderRadius: 14,
+              borderWidth: 2,
+              borderColor: '#000',
+              backgroundColor: '#E6F4EA',
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 12, fontWeight: '900', color: '#000' }}>
+                🎯 Contexto de Carrera & Ritmo (v1.2)
+              </Text>
+              <Text style={{ fontSize: 11, color: '#333', marginTop: 2 }}>
+                Área: {profile.careerTrack || 'GENERAL'} • Etapa: {profile.stage || 'Sin definir'}
+              </Text>
+            </View>
+            <View style={{ paddingHorizontal: 10, paddingVertical: 5, backgroundColor: '#FFD400', borderWidth: 1, borderColor: '#000', borderRadius: 8 }}>
+              <Text style={{ fontSize: 11, fontWeight: '900', color: '#000' }}>Editar</Text>
+            </View>
+          </TouchableOpacity>
+
+          <CareerProfilingModal
+            visible={showCareerModal}
+            initialStage={profile.stage}
+            initialCareerTrack={profile.careerTrack}
+            initialGoal={profile.goal}
+            initialPace={profile.learningPace}
+            onClose={() => setShowCareerModal(false)}
+            onSave={async (payload) => {
+              await useUserStore.getState().updatePreferences(payload);
+            }}
+          />
         </View>
 
         {/* 2. SIMULADOR DE WIDGETS DE PANTALLA DE INICIO */}

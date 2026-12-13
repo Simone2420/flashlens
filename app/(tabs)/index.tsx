@@ -286,7 +286,12 @@ export default function HomeScreen() {
         {/* Barra Superior con Feedback y Estado */}
       <MazoHubAndHierarchy
         allCards={cards}
-        onStartStudyCards={(_studyCards) => router.push('/srs/review?mode=DUE' as any)}
+        onStartStudyCards={(studyCards) =>
+          router.push({
+            pathname: '/srs/review',
+            params: { mode: 'DUE', ids: studyCards.map((c) => c.id).join(',') },
+          } as any)
+        }
         onShowAllCards={() => router.push('/srs/review?mode=ALL' as any)}
       />
       <View style={styles.topBar}>
