@@ -159,6 +159,9 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
         filter_type: filterType,
         excluded_card_ids: excludedCardIds,
       });
+      setCustomDecks((prev) =>
+        prev.some((d) => d.id === created.id) ? prev : [created, ...prev]
+      );
       setDeckFeedback(
         created.reused_template
           ? `✅ Mazo creado reutilizando plantilla (${created.usage_count} usos).`
