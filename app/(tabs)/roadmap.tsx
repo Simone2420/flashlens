@@ -231,7 +231,7 @@ export default function RoadmapScreen() {
         {/* Header Resumen del Árbol */}
         <View style={styles.roadmapHeader}>
           <View>
-            <Text style={styles.levelTag}>MAPA DE LECCIONES (20 TEMAS)</Text>
+            <Text style={styles.levelTag}>MAPA DE LECCIONES ({nodes.length} TEMAS)</Text>
             <Text style={styles.roadmapTitle}>Rutas Paralelas & Fonética Gradual</Text>
           </View>
           <View style={styles.starsPill}>

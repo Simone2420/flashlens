@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -62,6 +62,10 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
   const pitfalls = explanation.commonPitfalls || [];
   const mainPitfall = pitfalls.length > 0 ? pitfalls[0] : null;
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setSavedKeys({});
+  }, [explanation.id, explanation.sublessonId]);
 
   const handleSavePhrase = async (key: string, en: string, es: string) => {
     try {
@@ -308,17 +312,70 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
             </Text>
           </View>
 
-          {explanation.keyTakeaways && explanation.keyTakeaways.length > 0 && (
-            <View style={styles.takeawaysCard}>
-              <Text style={styles.takeawaysTitle}>📌 Puntos Clave Dominados:</Text>
-              {explanation.keyTakeaways.map((item, idx) => (
-                <View key={idx} style={styles.takeawayItemRow}>
-                  <Text style={styles.takeawayBullet}>✓</Text>
-                  <Text style={styles.takeawayItemText}>{item}</Text>
+          {explanation.keyTakeaways && explanation.keyTakeaways.length > 0 && (() => {
+            const esMap = new Map(
+              (explanation.contrastExamples || []).map((ex) => [
+                String(ex.en || '').trim().toLowerCase(),
+                String(ex.es || '').trim(),
+              ])
+            );
+            const dialogueEsMap = new Map(
+              (explanation.visualDialogue || []).map((d) => [
+                String(d.en || '').trim().toLowerCase(),
+                String(d.es || '').trim(),
+              ])
+            );
+            const resolveEs = (enText: string) =>
+              esMap.get(enText.trim().toLowerCase()) ||
+              dialogueEsMap.get(enText.trim().toLowerCase()) ||
+              explanation.summaryShort ||
+              'Expresión práctica de la lección';
+
+            return (
+              <View style={styles.takeawaysCard}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <Text style={styles.takeawaysTitle}>📌 Puntos Clave Dominados:</Text>
+                  <TouchableOpacity
+                    disabled={Boolean(savedKeys.takeaways_all)}
+                    onPress={async () => {
+                      const phrases = (explanation.keyTakeaways || []).slice(0, 3).map((t) => ({
+                        target_word: t,
+                        native_translation: resolveEs(t),
+                        context_sentence: t,
+                      }));
+                      try {
+                        await roadmapApiService.saveSublessonPhrases(explanation.sublessonId, phrases);
+                      } catch {
+                        // Offline fallback
+                      }
+                      setSavedKeys((prev) => ({ ...prev, takeaways_all: true }));
+                    }}
+                    style={{
+                      paddingHorizontal: 8,
+                      paddingVertical: 4,
+                      borderWidth: 1,
+                      borderColor: '#000',
+                      borderRadius: 6,
+                      backgroundColor: savedKeys.takeaways_all ? '#A7F3D0' : '#FFD400',
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '900', color: '#000' }}>
+                      {savedKeys.takeaways_all ? '✓ Guardadas' : '+ Frases útiles'}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
-              ))}
-            </View>
-          )}
+                {explanation.keyTakeaways.map((item, idx) => (
+                  <View key={idx} style={[styles.takeawayItemRow, { alignItems: 'flex-start' }]}>
+                    <Text style={styles.takeawayBullet}>✓</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.takeawayItemText}>{item}</Text>
+                      <Text style={{ fontSize: 11, color: '#555' }}>— {resolveEs(item)}</Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            );
+          })()}
         </View>
       )}
 

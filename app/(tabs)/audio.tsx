@@ -174,7 +174,17 @@ export default function AudioLabScreen() {
     }
     clearPendingAudioTimers();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const targetDeck = cards.length > 0 ? cards : [];
+    const baseDeck = cards.length > 0 ? cards : [];
+    const filteredDeck =
+      selectedMode === 'WORD'
+        ? baseDeck.filter(
+            (c) =>
+              c.cardType !== 'PHRASE' &&
+              c.conceptCategory !== 'COLLOCATION_PHRASE' &&
+              c.targetWord.trim().split(/\s+/).length <= 3
+          )
+        : baseDeck;
+    const targetDeck = filteredDeck.length > 0 ? filteredDeck : baseDeck;
     startSession(targetDeck, selectedMode, selectedDirection);
     setIsPlaying(true);
     setIsCompleted(false);

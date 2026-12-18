@@ -667,6 +667,9 @@ export const useUserStore = create<UserState>()(
             profile: {
               ...state.profile,
               ...user,
+              stage: user.stage ?? state.profile.stage,
+              careerTrack: user.careerTrack ?? state.profile.careerTrack,
+              goal: user.goal ?? state.profile.goal,
             },
             lives: remoteLives ? { ...state.lives, ...remoteLives } : state.lives,
           }));

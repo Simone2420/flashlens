@@ -30,7 +30,18 @@ export function transformFlashcardFromBackend(raw: any): Flashcard {
     cardType: (raw.card_type as CardType) || 'VOCABULARY',
     partOfSpeech: (raw.part_of_speech as PartOfSpeech) || 'NOUN',
     conceptCategory: (raw.concept_category as ConceptCategory) || 'OBJECT',
-    phoneticScript: raw.phonetic_script || '',
+    phoneticScript: (() => {
+      const rawPhon = raw.phonetic_script || '';
+      const targetWord = String(raw.target_word || '');
+      if (rawPhon) {
+        const cleaned = String(rawPhon).trim().replace(/^\/|\/$/g, '').toLowerCase();
+        if (targetWord.trim().split(/\s+/).length >= 3 && cleaned === targetWord.trim().toLowerCase()) {
+          return '';
+        }
+        return String(rawPhon);
+      }
+      return '';
+    })(),
     contextSentence: raw.context_sentence || '',
     contextTranslation: raw.context_translation || undefined,
     mnemonicHint: raw.mnemonic_hint || undefined,
@@ -145,7 +156,18 @@ export function transformDailyPillFromBackend(raw: any): DailyPill {
     conceptCategory: (raw.concept_category as ConceptCategory) || 'IDIOM_EXPRESSION',
     cefrLevel: (raw.cefr_level as CEFRLevel) || 'A2',
     facilitatedPhonetics: raw.facilitated_phonetics || '',
-    phoneticScript: raw.phonetic_script || '',
+    phoneticScript: (() => {
+      const rawPhon = raw.phonetic_script || '';
+      const targetWord = String(raw.target_word || '');
+      if (rawPhon) {
+        const cleaned = String(rawPhon).trim().replace(/^\/|\/$/g, '').toLowerCase();
+        if (targetWord.trim().split(/\s+/).length >= 3 && cleaned === targetWord.trim().toLowerCase()) {
+          return '';
+        }
+        return String(rawPhon);
+      }
+      return '';
+    })(),
     contextSentence: raw.context_sentence || '',
     contextTranslation: raw.context_translation || '',
     mnemonicHint: raw.mnemonic_hint || '',

@@ -9,6 +9,7 @@ import { useUserStore } from './useUserStore';
 interface RoadmapState {
   nodes: RoadmapNode[];
   selectedNodeId: string | null;
+  lastCareerTrack: string | null;
 
   // 🌐 Sincronización Backend API
   fetchTreeFromApi: () => Promise<void>;
@@ -37,20 +38,28 @@ export const useRoadmapStore = create<RoadmapState>()(
     (set, get) => ({
       nodes: MOCK_ROADMAP_NODES,
       selectedNodeId: null,
+      lastCareerTrack: null,
 
       fetchTreeFromApi: async () => {
         try {
           const res = await roadmapApiService.getTree();
           if (res && res.nodes && res.nodes.length > 0) {
+            const activeTrack = useUserStore.getState().profile.careerTrack || 'GENERAL';
+            const sameTrack = get().lastCareerTrack === activeTrack;
             const currentNodes = get().nodes;
             const merged = res.nodes.map(node => {
               const existing = currentNodes.find(n => n.id === node.id);
+              const keepExistingSubs =
+                sameTrack &&
+                existing?.sublessons &&
+                existing.sublessons.length > 0 &&
+                existing.sublessons.length === (node.totalSublessons ?? existing.sublessons.length);
               return {
                 ...node,
-                sublessons: node.sublessons || existing?.sublessons,
+                sublessons: node.sublessons || (keepExistingSubs ? existing?.sublessons : undefined),
               };
             });
-            set({ nodes: merged });
+            set({ nodes: merged, lastCareerTrack: activeTrack });
           }
         } catch (e) {
           console.warn('Modo offline: usando ruta DAG local:', e);
@@ -62,7 +71,9 @@ export const useRoadmapStore = create<RoadmapState>()(
           const subs = await roadmapApiService.getNodeSublessons(nodeId);
           if (subs && subs.length > 0) {
             set(state => ({
-              nodes: state.nodes.map(n => (n.id === nodeId ? { ...n, sublessons: subs } : n)),
+              nodes: state.nodes.map(n =>
+                n.id === nodeId ? { ...n, sublessons: subs, totalSublessons: subs.length } : n
+              ),
             }));
             return subs;
           }

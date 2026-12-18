@@ -69,7 +69,12 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [allCards.length]);
+
+  const selectedVisibleCount = useMemo(
+    () => allCards.filter((c) => selectedSubs.includes(c.subCategory || c.conceptCategory || 'General') && (filterType === 'ALL' || (filterType === 'VOCABULARY' ? c.cardType !== 'PHRASE' : c.cardType === 'PHRASE')) && !excludedCardIds.includes(c.id)).length,
+    [allCards, selectedSubs, filterType, excludedCardIds]
+  );
 
   const handleStartSm2Batch = async () => {
     setLoadingBatch(true);
@@ -163,6 +168,7 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
       await loadData();
     } catch (err: any) {
       if (err?.status === 409) {
+        await loadData();
         const existingId = err?.detail?.existing_deck_id;
         if (existingId) setHighlightedDeckId(existingId);
         setDeckFeedback('⚠️ Ya tienes un mazo idéntico guardado.');
@@ -212,8 +218,13 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
   };
 
   const handleDeleteDeck = async (deckId: string) => {
-    await flashcardApiService.deleteCustomDeck(deckId);
-    setCustomDecks((prev) => prev.filter((d) => d.id !== deckId));
+    try {
+      await flashcardApiService.deleteCustomDeck(deckId);
+      setCustomDecks((prev) => prev.filter((d) => d.id !== deckId));
+      setDeckFeedback('🗑️ Mazo eliminado.');
+    } catch {
+      setDeckFeedback('❌ No se pudo eliminar el mazo.');
+    }
   };
 
   return (
@@ -284,12 +295,14 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
             {(['A1', 'A2'] as const).map((lvl) => (
               <TouchableOpacity
                 key={lvl}
-                disabled={mixLevels}
-                onPress={() => setLevelTab(lvl)}
+                onPress={() => {
+                  setMixLevels(false);
+                  setLevelTab(lvl);
+                }}
                 style={[styles.miniPill, !mixLevels && levelTab === lvl && styles.miniPillDark]}
               >
                 <Text style={[styles.miniPillText, !mixLevels && levelTab === lvl && { color: '#FFF' }]}>
-                  {lvl}
+                  Nivel {lvl}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -309,62 +322,98 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
                 style={[styles.miniPill, filterType === ft && { backgroundColor: '#FFD400' }]}
               >
                 <Text style={styles.miniPillText}>
-                  {ft === 'ALL' ? 'Todo' : ft === 'VOCABULARY' ? 'Palabras' : 'Frases útiles'}
+                  {ft === 'ALL' ? 'Combinado' : ft === 'VOCABULARY' ? 'Solo Palabras' : 'Frases útiles'}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
 
-          {effectiveHierarchy.map((mega) => {
-            const isOpen = expandedMegas[mega.mega_category] ?? true;
-            const visibleSubs = mega.subcategories.filter(
-              (s) => mixLevels || s.cefr_levels.length === 0 || s.cefr_levels.includes(levelTab)
-            );
-            if (visibleSubs.length === 0) return null;
+          {(() => {
+            const visibleMegas = effectiveHierarchy
+              .map((mega) => ({
+                mega,
+                visibleSubs: mega.subcategories.filter((s) => {
+                  const lvlOk = mixLevels || s.cefr_levels.length === 0 || s.cefr_levels.includes(levelTab);
+                  if (!lvlOk) return false;
+                  if (filterType === 'VOCABULARY' && s.vocabulary_count === 0) return false;
+                  if (filterType === 'PHRASE' && s.phrase_count === 0) return false;
+                  return true;
+                }),
+              }))
+              .filter((e) => e.visibleSubs.length > 0);
 
-            return (
-              <View key={mega.mega_category} style={styles.megaBox}>
-                <TouchableOpacity
-                  onPress={() =>
-                    setExpandedMegas((prev) => ({
-                      ...prev,
-                      [mega.mega_category]: !prev[mega.mega_category],
-                    }))
-                  }
-                  style={styles.megaHeader}
-                >
-                  <Text style={styles.megaTitle}>
-                    {mega.mega_category} ({visibleSubs.length})
+            if (visibleMegas.length === 0) {
+              return (
+                <View style={{ padding: 14, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: '#CCC', alignItems: 'center', gap: 8 }}>
+                  <Text style={styles.emptyText}>
+                    No tienes tarjetas en {mixLevels ? 'esta selección' : `Nivel ${levelTab}`} con este filtro.
                   </Text>
-                  <Text>{isOpen ? '▼' : '▶'}</Text>
-                </TouchableOpacity>
-                {isOpen && (
-                  <View style={styles.subGrid}>
-                    {visibleSubs.map((sub) => {
-                      const selected = selectedSubs.includes(sub.name);
-                      return (
-                        <TouchableOpacity
-                          key={sub.name}
-                          onPress={() => toggleSub(sub.name)}
-                          style={[styles.subPill, selected && { backgroundColor: '#FFD400' }]}
-                        >
-                          <Text style={styles.subText} numberOfLines={1}>
-                            {selected ? '✓ ' : ''}
-                            {sub.name} ({sub.total_cards})
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                )}
-              </View>
-            );
-          })}
+                  <TouchableOpacity
+                    onPress={() => {
+                      setMixLevels(true);
+                      setFilterType('ALL');
+                    }}
+                    style={styles.barBtnYellow}
+                  >
+                    <Text style={styles.barBtnText}>Mezclar A1+A2 (Combinado)</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            }
+
+            return visibleMegas.map(({ mega, visibleSubs }) => {
+              const isOpen = expandedMegas[mega.mega_category] ?? true;
+
+              return (
+                <View key={mega.mega_category} style={styles.megaBox}>
+                  <TouchableOpacity
+                    onPress={() =>
+                      setExpandedMegas((prev) => ({
+                        ...prev,
+                        [mega.mega_category]: !prev[mega.mega_category],
+                      }))
+                    }
+                    style={styles.megaHeader}
+                  >
+                    <Text style={styles.megaTitle}>
+                      {mega.mega_category} ({visibleSubs.length})
+                    </Text>
+                    <Text>{isOpen ? '▼' : '▶'}</Text>
+                  </TouchableOpacity>
+                  {isOpen && (
+                    <View style={styles.subGrid}>
+                      {visibleSubs.map((sub) => {
+                        const selected = selectedSubs.includes(sub.name);
+                        const count =
+                          filterType === 'VOCABULARY'
+                            ? sub.vocabulary_count
+                            : filterType === 'PHRASE'
+                            ? sub.phrase_count
+                            : sub.total_cards;
+                        return (
+                          <TouchableOpacity
+                            key={sub.name}
+                            onPress={() => toggleSub(sub.name)}
+                            style={[styles.subPill, selected && { backgroundColor: '#FFD400' }]}
+                          >
+                            <Text style={styles.subText} numberOfLines={1}>
+                              {selected ? '✓ ' : ''}
+                              {sub.name} ({count})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              );
+            });
+          })()}
 
           {selectedSubs.length > 0 && (
             <View style={styles.selectionBar}>
               <Text style={styles.selectionText}>
-                {selectedSubs.length} subcat • {filteredCardsForSelection.length - excludedCardIds.length} tarjetas
+                {selectedSubs.length} subcat • {selectedVisibleCount} tarjetas
               </Text>
               <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                 <TouchableOpacity onPress={() => setShowCustomizeModal(true)} style={styles.barBtnWhite}>
@@ -380,9 +429,10 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
             </View>
           )}
 
-          {deckFeedback && <Text style={styles.feedbackText}>{deckFeedback}</Text>}
         </View>
       )}
+
+      {deckFeedback && <Text style={[styles.feedbackText, { marginTop: 6 }]}>{deckFeedback}</Text>}
 
       {activeTab === 'CUSTOM_DECKS' && (
         <View style={{ gap: 8 }}>

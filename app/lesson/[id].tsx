@@ -574,6 +574,13 @@ export default function LessonScreen() {
             activeOpacity={0.88}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              if (isTestOutMode && !failedTestOut) {
+                setLessonPhase('SUBLESSON_PICKER');
+                setIsTestOutMode(false);
+                setActiveSublesson(null);
+                router.back();
+                return;
+              }
               setLessonPhase('SUBLESSON_PICKER');
               setIsTestOutMode(false);
               setActiveSublesson(null);
