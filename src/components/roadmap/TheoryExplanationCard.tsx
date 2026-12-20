@@ -115,7 +115,15 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
       </View>
 
       {explanation.imageUrl ? (
-        <View style={{ marginBottom: 12, borderWidth: 2, borderColor: '#000', overflow: 'hidden' }}>
+        <View
+          style={{
+            marginBottom: 14,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: '#E0E0E0',
+            overflow: 'hidden',
+          }}
+        >
           <Image
             source={{ uri: explanation.imageUrl }}
             style={{ width: '100%', height: 160 }}
@@ -125,8 +133,20 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
       ) : null}
 
       {explanation.visualDialogue && explanation.visualDialogue.length > 0 ? (
-        <View style={{ marginBottom: 14, padding: 10, borderWidth: 2, borderColor: '#000', backgroundColor: '#FFFDF7', gap: 8 }}>
-          <Text style={{ fontSize: 10, fontWeight: '900', color: '#555' }}>💬 DIÁLOGO VISUAL</Text>
+        <View
+          style={{
+            marginBottom: 14,
+            padding: 12,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: '#E0E0E0',
+            backgroundColor: '#FFFDF5',
+            gap: 8,
+          }}
+        >
+          <Text style={{ fontSize: 10, fontWeight: '800', color: '#765A00', letterSpacing: 0.6 }}>
+            DIÁLOGO VISUAL
+          </Text>
           {explanation.visualDialogue.map((line, idx) => {
             const key = `dlg_${idx}`;
             const isRight = line.side === 'right' || idx % 2 === 1;
@@ -134,43 +154,64 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
               <View
                 key={idx}
                 style={{
-                  padding: 8,
+                  padding: 10,
                   borderWidth: 1,
-                  borderColor: '#000',
-                  borderRadius: 10,
-                  backgroundColor: isRight ? '#E6F4EA' : '#FFF',
+                  borderColor: isRight ? '#86EFAC' : '#E0E0E0',
+                  borderRadius: 12,
+                  backgroundColor: isRight ? '#F0FDF4' : '#FFFFFF',
                   marginLeft: isRight ? 18 : 0,
                   marginRight: isRight ? 0 : 18,
                 }}
               >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <Text style={{ fontSize: 10, fontWeight: '900', color: '#555' }}>{line.speaker}</Text>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 4,
+                  }}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: isRight ? '#166534' : '#5E5E5E' }}>
+                    {line.speaker}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                     <TouchableOpacity
+                      activeOpacity={0.75}
                       onPress={() => handleSpeak(line.en)}
-                      style={{ padding: 4, borderWidth: 1, borderColor: '#000', borderRadius: 6, backgroundColor: '#FFF' }}
-                    >
-                      <Volume2 size={12} color="#000" />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => handleSavePhrase(key, line.en, line.es)}
                       style={{
-                        paddingHorizontal: 6,
-                        paddingVertical: 3,
+                        padding: 5,
                         borderWidth: 1,
-                        borderColor: '#000',
-                        borderRadius: 6,
-                        backgroundColor: savedKeys[key] ? '#A7F3D0' : '#FFD400',
+                        borderColor: '#E0E0E0',
+                        borderRadius: 8,
+                        backgroundColor: '#FFFFFF',
                       }}
                     >
-                      <Text style={{ fontSize: 10, fontWeight: '900', color: '#000' }}>
+                      <Volume2 size={12} color="#1C1B1B" />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => handleSavePhrase(key, line.en, line.es)}
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 4,
+                        borderRadius: 8,
+                        backgroundColor: savedKeys[key] ? '#DCFCE7' : '#E8B400',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontWeight: '800',
+                          color: savedKeys[key] ? '#166534' : '#1C1B1B',
+                        }}
+                      >
                         {savedKeys[key] ? '✓ Guardada' : '+ Frases útiles'}
                       </Text>
                     </TouchableOpacity>
                   </View>
                 </View>
-                <Text style={{ fontSize: 12, fontWeight: '700', color: '#000' }}>{line.en}</Text>
-                <Text style={{ fontSize: 11, color: '#555' }}>{line.es}</Text>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#1C1B1B' }}>{line.en}</Text>
+                <Text style={{ fontSize: 11, color: '#5E5E5E', marginTop: 1 }}>{line.es}</Text>
               </View>
             );
           })}
@@ -351,15 +392,19 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
                       setSavedKeys((prev) => ({ ...prev, takeaways_all: true }));
                     }}
                     style={{
-                      paddingHorizontal: 8,
-                      paddingVertical: 4,
-                      borderWidth: 1,
-                      borderColor: '#000',
-                      borderRadius: 6,
-                      backgroundColor: savedKeys.takeaways_all ? '#A7F3D0' : '#FFD400',
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 10,
+                      backgroundColor: savedKeys.takeaways_all ? '#DCFCE7' : '#E8B400',
                     }}
                   >
-                    <Text style={{ fontSize: 10, fontWeight: '900', color: '#000' }}>
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        fontWeight: '800',
+                        color: savedKeys.takeaways_all ? '#166534' : '#1C1B1B',
+                      }}
+                    >
                       {savedKeys.takeaways_all ? '✓ Guardadas' : '+ Frases útiles'}
                     </Text>
                   </TouchableOpacity>

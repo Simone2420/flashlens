@@ -197,6 +197,7 @@ export function transformRoadmapNodeFromBackend(raw: any): RoadmapNode {
     pendingMistakesCount: Number(raw.pending_mistakes_count ?? 0),
     nodeType: (raw.node_type as 'CORE' | 'CAREER_PREAMBLE') || 'CORE',
     careerTrack: (raw.career_track as CareerTrack) || null,
+    hasSpecialistSublesson: Boolean(raw.has_specialist_sublesson),
     sublessons: Array.isArray(raw.sublessons)
       ? raw.sublessons.map(transformSublessonFromBackend)
       : undefined,

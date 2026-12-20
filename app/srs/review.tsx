@@ -8,9 +8,9 @@ import {
   Platform,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { X, Trophy, Volume2, VolumeX } from 'lucide-react-native';
+import { X, Trophy, Volume2, VolumeX, Layers } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS, SPACING } from '../../src/constants/theme';
+import { COLORS, SPACING, SHADOWS } from '../../src/constants/theme';
 import { FlipCard3D } from '../../src/components/srs/FlipCard3D';
 import { useFlashcardStore } from '../../src/store/useFlashcardStore';
 import { useUserStore } from '../../src/store/useUserStore';
@@ -18,59 +18,104 @@ import { ReviewRating, Flashcard } from '../../src/types';
 import { Button } from '../../src/components/common/Button';
 import { Badge } from '../../src/components/common/Badge';
 import { ProgressBar } from '../../src/components/common/ProgressBar';
+import { flashcardApiService } from '../../src/services/api/flashcardApiService';
+
+type ReviewRouteMode = 'DUE' | 'HARD' | 'FAVORITES' | 'ALL' | 'CUSTOM';
 
 export default function SRSReviewScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { mode = 'DUE', ids } = useLocalSearchParams<{ mode?: 'DUE' | 'HARD' | 'FAVORITES' | 'ALL'; ids?: string }>();
+  const {
+    mode = 'DUE',
+    ids,
+    title,
+    remaining,
+  } = useLocalSearchParams<{
+    mode?: ReviewRouteMode;
+    ids?: string;
+    title?: string;
+    remaining?: string;
+    source?: string;
+  }>();
 
   const { cards, reviewCard, getDueCards } = useFlashcardStore();
   const { isLoggedIn, isOnboarded, addXP, registerDailyActivity } = useUserStore();
 
-  const [activeMode, setActiveMode] = useState<'DUE' | 'HARD' | 'FAVORITES' | 'ALL'>(mode);
+  const [activeMode, setActiveMode] = useState<ReviewRouteMode>(mode);
+  const [remainingCount, setRemainingCount] = useState<number>(() => {
+    const parsed = Number(remaining || 0);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  });
+  const [loadingNextBatch, setLoadingNextBatch] = useState(false);
 
-  // Estabilizar los IDs de la sesión para que alternar favoritos o calificar
-  // tarjetas no desplace ni expulse la tarjeta actual durante el repaso activo
-  const [sessionDeckIds, setSessionDeckIds] = useState<string[]>(() => {
-    if (ids && typeof ids === 'string') {
-      const requested = ids.split(',').map((s) => s.trim()).filter(Boolean);
+  const resolveDeckIdsFromParams = (
+    targetMode: ReviewRouteMode,
+    targetIds?: string
+  ): string[] => {
+    if (targetIds && typeof targetIds === 'string') {
+      const requested = targetIds
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
       const validIds = new Set(cards.map((c) => c.id));
       const matched = requested.filter((id) => validIds.has(id));
       if (matched.length > 0) return matched;
     }
+
     let initialDeck: Flashcard[] = [];
-    if (mode === 'FAVORITES') {
-      initialDeck = cards.filter(c => c.isFavorite);
-    } else if (mode === 'HARD') {
-      initialDeck = cards.filter(c => c.lastRating === 'HARD' || c.lastRating === 'AGAIN');
-    } else if (mode === 'ALL') {
+    if (targetMode === 'FAVORITES') {
+      initialDeck = cards.filter((c) => c.isFavorite);
+    } else if (targetMode === 'HARD') {
+      initialDeck = cards.filter((c) => c.lastRating === 'HARD' || c.lastRating === 'AGAIN');
+    } else if (targetMode === 'ALL') {
       initialDeck = cards;
+    } else if (targetMode === 'CUSTOM') {
+      initialDeck = [];
     } else {
       const due = getDueCards();
       initialDeck = due.length > 0 ? due : [];
     }
-    return initialDeck.map(c => c.id);
-  });
+    return initialDeck.map((c) => c.id);
+  };
+
+  // Estabilizar los IDs de la sesión para que alternar favoritos o calificar
+  // tarjetas no desplace ni expulse la tarjeta actual durante el repaso activo
+  const [sessionDeckIds, setSessionDeckIds] = useState<string[]>(() =>
+    resolveDeckIdsFromParams(mode, ids)
+  );
 
   // Mapear a tarjetas vivas del store preservando los IDs estables de la sesión
   const reviewDeck = sessionDeckIds
-    .map(id => cards.find(c => c.id === id))
+    .map((id) => cards.find((c) => c.id === id))
     .filter((c): c is Flashcard => c !== undefined);
 
   let modeTitle = 'REPASO ESPACIADO SM-2';
   let emptyStateMsg = 'No hay tarjetas pendientes hoy. ¡Vas al día!';
 
-  if (activeMode === 'FAVORITES') {
+  if (typeof title === 'string' && title.trim().length > 0) {
+    modeTitle = title.trim().toUpperCase();
+  } else if (activeMode === 'FAVORITES') {
     modeTitle = 'FLASHCARDS FAVORITAS';
-    emptyStateMsg = 'No tienes flashcards marcadas como favoritas todavía. ¡Marca algunas con la estrella para repasarlas aquí!';
   } else if (activeMode === 'HARD') {
     modeTitle = 'VOCABULARIO DIFÍCIL';
-    emptyStateMsg = 'No tienes palabras marcadas como difíciles actualmente.';
   } else if (activeMode === 'ALL') {
     modeTitle = 'TODO EL MAZO';
-    emptyStateMsg = 'Tu mazo de flashcards está vacío actualmente.';
+  } else if (activeMode === 'CUSTOM') {
+    modeTitle = 'SESIÓN PERSONALIZADA';
   } else {
     modeTitle = 'REPASO ESPACIADO SM-2';
+  }
+
+  if (activeMode === 'FAVORITES') {
+    emptyStateMsg =
+      'No tienes flashcards marcadas como favoritas todavía. ¡Marca algunas con la estrella para repasarlas aquí!';
+  } else if (activeMode === 'HARD') {
+    emptyStateMsg = 'No tienes palabras marcadas como difíciles actualmente.';
+  } else if (activeMode === 'ALL') {
+    emptyStateMsg = 'Tu mazo de flashcards está vacío actualmente.';
+  } else if (activeMode === 'CUSTOM') {
+    emptyStateMsg = 'No se encontraron tarjetas para esta selección.';
+  } else {
     emptyStateMsg = 'No hay tarjetas pendientes hoy. ¡Vas al día!';
   }
 
@@ -125,24 +170,41 @@ export default function SRSReviewScreen() {
     };
   }, []);
 
-  // Reconstruir mazo inicial cuando Zustand termine de hidratar o cambie `mode` desde deep-link (cold start)
+  // Reconstruir mazo inicial cuando Zustand termine de hidratar o cambien `mode`/`ids`
+  // Preserva siempre la selección explícita (`ids`) para no sobrescribir mazos temáticos
   useEffect(() => {
     if (!hasHydrated || ratedCount > 0 || sessionCompleted) return;
     setActiveMode(mode);
+    if (ids && typeof ids === 'string') {
+      const requested = ids
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const validIds = new Set(cards.map((c) => c.id));
+      const matched = requested.filter((id) => validIds.has(id));
+      if (matched.length > 0) {
+        setSessionDeckIds(matched);
+        setCurrentIndex(0);
+        return;
+      }
+    }
     let nextDeck: Flashcard[] = [];
     if (mode === 'FAVORITES') {
-      nextDeck = cards.filter(c => c.isFavorite);
+      nextDeck = cards.filter((c) => c.isFavorite);
     } else if (mode === 'HARD') {
-      nextDeck = cards.filter(c => c.lastRating === 'HARD' || c.lastRating === 'AGAIN');
+      nextDeck = cards.filter((c) => c.lastRating === 'HARD' || c.lastRating === 'AGAIN');
     } else if (mode === 'ALL') {
       nextDeck = cards;
+    } else if (mode === 'CUSTOM') {
+      nextDeck = [];
     } else {
       const due = getDueCards();
       nextDeck = due.length > 0 ? due : [];
     }
-    setSessionDeckIds(nextDeck.map(c => c.id));
+    setSessionDeckIds(nextDeck.map((c) => c.id));
     setCurrentIndex(0);
-  }, [hasHydrated, mode, cards, ratedCount, sessionCompleted]);
+  }, [hasHydrated, mode, ids, cards, ratedCount, sessionCompleted]);
+
   const [retryCounts, setRetryCounts] = useState<Record<string, number>>({});
   const [requeueBanner, setRequeueBanner] = useState<string | null>(null);
   const [autoPlayEnabled, setAutoPlayEnabled] = useState(true);
@@ -179,6 +241,36 @@ export default function SRSReviewScreen() {
     }
   };
 
+  const handleLoadNextBatch = async () => {
+    setLoadingNextBatch(true);
+    try {
+      const res = await flashcardApiService.getPaginatedDue({ onlyDue: true });
+      if (res.cards.length > 0) {
+        setSessionDeckIds(res.cards.map((c) => c.id));
+        setRemainingCount(Math.max(0, (res.total_due ?? 0) - res.cards.length));
+        setRetryCounts({});
+        setCurrentIndex(0);
+        setRatedCount(0);
+        setSessionCompleted(false);
+        return;
+      }
+    } catch {
+      const fallbackDue = getDueCards();
+      if (fallbackDue.length > 0) {
+        setSessionDeckIds(fallbackDue.map((c) => c.id));
+        setRemainingCount(0);
+        setRetryCounts({});
+        setCurrentIndex(0);
+        setRatedCount(0);
+        setSessionCompleted(false);
+        return;
+      }
+    } finally {
+      setLoadingNextBatch(false);
+    }
+    setRemainingCount(0);
+  };
+
   const handleFinish = () => {
     if (router.canGoBack()) {
       router.back();
@@ -189,8 +281,10 @@ export default function SRSReviewScreen() {
 
   const handleReviewAllCards = () => {
     setActiveMode('ALL');
-    setSessionDeckIds(cards.map(c => c.id));
+    setSessionDeckIds(cards.map((c) => c.id));
+    setRemainingCount(0);
     setCurrentIndex(0);
+    setRatedCount(0);
     setSessionCompleted(false);
   };
 
@@ -198,18 +292,27 @@ export default function SRSReviewScreen() {
     <View style={[styles.safeArea, { paddingTop: topPadding }]}>
       {/* Header de la Sesión SRS */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={handleFinish} style={styles.closeBtn}>
-          <X size={22} color={COLORS.onSurface} />
+        <TouchableOpacity
+          onPress={handleFinish}
+          style={styles.closeBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar sesión de repaso"
+        >
+          <X size={20} color={COLORS.onSurface} />
         </TouchableOpacity>
 
-        <Text style={styles.headerTitle}>{modeTitle}</Text>
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          {modeTitle}
+        </Text>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <TouchableOpacity
-            onPress={() => setAutoPlayEnabled(prev => !prev)}
+            onPress={() => setAutoPlayEnabled((prev) => !prev)}
             style={styles.counterBox}
             accessibilityRole="button"
-            accessibilityLabel={autoPlayEnabled ? 'Silenciar audio automático' : 'Activar audio automático'}
+            accessibilityLabel={
+              autoPlayEnabled ? 'Silenciar audio automático' : 'Activar audio automático'
+            }
           >
             {autoPlayEnabled ? (
               <Volume2 size={15} color="#765A00" />
@@ -230,31 +333,23 @@ export default function SRSReviewScreen() {
       </View>
 
       <ProgressBar
-        progress={reviewDeck.length === 0 || sessionCompleted ? 1 : currentIndex / reviewDeck.length}
-        height={2}
+        progress={
+          reviewDeck.length === 0 || sessionCompleted ? 1 : currentIndex / reviewDeck.length
+        }
+        height={3}
       />
 
       {requeueBanner && (
-        <View
-          style={{
-            marginHorizontal: 16,
-            marginTop: 10,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            backgroundColor: '#FFF1F2',
-            borderColor: '#FDA4AF',
-            borderWidth: 1,
-            borderRadius: 12,
-          }}
-        >
-          <Text style={{ fontSize: 12, fontWeight: '700', color: '#9F1239', textAlign: 'center' }}>
-            🔁 {requeueBanner}
-          </Text>
+        <View style={styles.requeueBanner}>
+          <Text style={styles.requeueBannerText}>🔁 {requeueBanner}</Text>
         </View>
       )}
 
       {reviewDeck.length === 0 ? (
         <View style={[styles.completedContainer, { paddingBottom: bottomPadding }]}>
+          <View style={styles.emptyIconBox}>
+            <Layers size={36} color="#765A00" />
+          </View>
           <Text style={styles.completedTitle}>¡Todo al día!</Text>
           <Text style={styles.completedSub}>{emptyStateMsg}</Text>
           {cards.length > 0 && activeMode !== 'ALL' && (
@@ -263,7 +358,7 @@ export default function SRSReviewScreen() {
               onPress={handleReviewAllCards}
               variant="primary"
               size="lg"
-              style={{ width: '100%', maxWidth: 320, marginTop: SPACING.lg }}
+              style={styles.actionBtn}
             />
           )}
           <Button
@@ -271,34 +366,38 @@ export default function SRSReviewScreen() {
             onPress={handleFinish}
             variant="accent"
             size="lg"
-            style={{ width: '100%', maxWidth: 320, marginTop: SPACING.md }}
+            style={styles.actionBtnSecondary}
           />
         </View>
       ) : sessionCompleted ? (
         /* PANTALLA DE SESIÓN SRS COMPLETADA */
         <View style={[styles.completedContainer, { paddingBottom: bottomPadding }]}>
           <View style={styles.trophyBox}>
-            <Trophy size={48} color={COLORS.onSurface} />
+            <Trophy size={44} color="#1C1B1B" />
           </View>
 
           <Badge
             label={
-              mode === 'FAVORITES'
+              activeMode === 'FAVORITES'
                 ? 'FAVORITAS AFIANZADAS'
-                : mode === 'HARD'
+                : activeMode === 'HARD'
                 ? 'DIFICULTADES SUPERADAS'
+                : activeMode === 'CUSTOM'
+                ? 'SELECCIÓN COMPLETADA'
                 : 'REPASO FINALIZADO'
             }
             variant="accent"
-            style={{ alignSelf: 'center', marginBottom: 8 }}
+            style={{ alignSelf: 'center', marginBottom: 10 }}
           />
-          <Text style={styles.completedTitle}>¡Sesión Completada!</Text>
+          <Text style={styles.completedTitle}>¡Bloque Completado!</Text>
           <Text style={styles.completedSub}>
-            {mode === 'FAVORITES'
+            {activeMode === 'FAVORITES'
               ? `Has repasado y fortalecido ${ratedCount} de tus flashcards favoritas.`
-              : mode === 'HARD'
+              : activeMode === 'HARD'
               ? `Has repasado y fortalecido ${ratedCount} tarjetas difíciles.`
-              : `Has repasado ${ratedCount} tarjetas. El algoritmo SM-2 ha programado las próximas fechas de recuperación neuronal.`}
+              : remainingCount > 0
+              ? `Completaste ${ratedCount} tarjetas. Aún tienes ${remainingCount} en reserva para cuando quieras seguir.`
+              : `Has repasado ${ratedCount} tarjetas. El algoritmo SM-2 programó tus próximas fechas de recuperación.`}
           </Text>
 
           <View style={styles.xpBox}>
@@ -306,17 +405,31 @@ export default function SRSReviewScreen() {
             <Text style={styles.xpValue}>+{ratedCount * 15} XP</Text>
           </View>
 
+          {remainingCount > 0 && (
+            <Button
+              title={`HACER OTRO LOTE (+${remainingCount} EN RESERVA)`}
+              onPress={handleLoadNextBatch}
+              loading={loadingNextBatch}
+              variant="accent"
+              size="lg"
+              style={styles.actionBtn}
+            />
+          )}
+
           <Button
-            title="VOLVER AL INICIO"
+            title={remainingCount > 0 ? 'TERMINAR POR HOY' : 'VOLVER AL MAZO'}
             onPress={handleFinish}
-            variant="accent"
+            variant={remainingCount > 0 ? 'outline' : 'accent'}
             size="lg"
-            style={{ width: '100%', maxWidth: 320, marginTop: SPACING.lg, marginBottom: bottomPadding }}
+            style={styles.actionBtnSecondary}
           />
         </View>
       ) : (
         /* VISTA DE TARJETA FLIP 3D */
-        <ScrollView contentContainerStyle={[styles.cardContainer, { paddingBottom: bottomPadding + 20 }]}>
+        <ScrollView
+          contentContainerStyle={[styles.cardContainer, { paddingBottom: bottomPadding + 24 }]}
+          showsVerticalScrollIndicator={false}
+        >
           {currentCard && (
             <FlipCard3D
               key={`${currentCard.id}-${currentIndex}`}
@@ -334,7 +447,7 @@ export default function SRSReviewScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.surface,
   },
   header: {
     flexDirection: 'row',
@@ -342,27 +455,56 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
+    gap: 8,
   },
   closeBtn: {
-    padding: 6,
-  },
-  headerTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 1,
-    color: COLORS.onSurface,
-  },
-  counterBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
     backgroundColor: COLORS.surfaceContainerLow,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    color: COLORS.onSurface,
+  },
+  counterBox: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   counterText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.onSurface,
+  },
+  requeueBanner: {
+    marginHorizontal: 16,
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    backgroundColor: '#FFF1F2',
+    borderColor: '#FDA4AF',
+    borderWidth: 1,
+    borderRadius: 14,
+  },
+  requeueBannerText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#9F1239',
+    textAlign: 'center',
   },
   cardContainer: {
     padding: SPACING.md,
@@ -376,45 +518,73 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: SPACING.xl,
   },
-  trophyBox: {
-    width: 80,
-    height: 80,
-    backgroundColor: COLORS.accent,
+  emptyIconBox: {
+    width: 72,
+    height: 72,
+    borderRadius: 22,
+    backgroundColor: '#FFF8E1',
+    borderWidth: 1,
+    borderColor: '#FFE082',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: SPACING.md,
   },
+  trophyBox: {
+    width: 84,
+    height: 84,
+    borderRadius: 24,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: SPACING.md,
+    ...SHADOWS.glow,
+  },
   completedTitle: {
     fontSize: 24,
-    fontWeight: '800',
+    fontWeight: '900',
     color: COLORS.onSurface,
+    textAlign: 'center',
   },
   completedSub: {
     fontSize: 14,
     color: COLORS.onSurfaceVariant,
     textAlign: 'center',
     lineHeight: 20,
-    marginTop: 6,
+    marginTop: 8,
     marginBottom: SPACING.lg,
   },
   xpBox: {
-    backgroundColor: COLORS.surfaceContainerLow,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: COLORS.border,
+    borderRadius: 16,
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.xl,
     alignItems: 'center',
+    ...SHADOWS.card,
   },
   xpLabel: {
     fontSize: 11,
     fontWeight: '800',
     color: COLORS.onSurfaceVariant,
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
   xpValue: {
-    fontSize: 24,
-    fontWeight: '800',
+    fontSize: 26,
+    fontWeight: '900',
     color: COLORS.onSurface,
     marginTop: 2,
+  },
+  actionBtn: {
+    width: '100%',
+    maxWidth: 320,
+    borderRadius: 14,
+    marginTop: SPACING.lg,
+  },
+  actionBtnSecondary: {
+    width: '100%',
+    maxWidth: 320,
+    borderRadius: 14,
+    marginTop: SPACING.sm + 4,
   },
 });

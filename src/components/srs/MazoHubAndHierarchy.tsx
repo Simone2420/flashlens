@@ -8,6 +8,20 @@ import {
   TextInput,
   StyleSheet,
 } from 'react-native';
+import { useRouter } from 'expo-router';
+import {
+  FolderKanban,
+  Sparkles,
+  ChevronDown,
+  ChevronRight,
+  Check,
+  SlidersHorizontal,
+  BookmarkPlus,
+  Play,
+  Trash2,
+  X,
+  Headphones,
+} from 'lucide-react-native';
 import {
   CustomDeckItem,
   Flashcard,
@@ -15,22 +29,25 @@ import {
   HubSummaryResponse,
 } from '../../types';
 import { flashcardApiService } from '../../services/api/flashcardApiService';
+import { COLORS, SHADOWS } from '../../constants/theme';
 
 interface MazoHubAndHierarchyProps {
   allCards: Flashcard[];
-  onStartStudyCards: (cards: Flashcard[], label: string) => void;
-  onShowAllCards: () => void;
+  onStartStudyCards: (cards: Flashcard[], label: string, remainingDue?: number) => void;
+  initialTab?: 'HIERARCHY' | 'CUSTOM_DECKS';
+  onHubSummaryLoaded?: (hub: HubSummaryResponse) => void;
 }
 
 export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
   allCards,
   onStartStudyCards,
-  onShowAllCards,
+  initialTab = 'HIERARCHY',
+  onHubSummaryLoaded,
 }) => {
-  const [hub, setHub] = useState<HubSummaryResponse | null>(null);
+  const router = useRouter();
   const [hierarchy, setHierarchy] = useState<HierarchyMegaCategory[]>([]);
   const [customDecks, setCustomDecks] = useState<CustomDeckItem[]>([]);
-  const [activeTab, setActiveTab] = useState<'HUB' | 'HIERARCHY' | 'CUSTOM_DECKS'>('HUB');
+  const [activeTab, setActiveTab] = useState<'HIERARCHY' | 'CUSTOM_DECKS'>(initialTab);
 
   const [levelTab, setLevelTab] = useState<'A1' | 'A2'>('A1');
   const [mixLevels, setMixLevels] = useState(false);
@@ -52,15 +69,18 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
         flashcardApiService.getHierarchy(),
         flashcardApiService.listCustomDecks(),
       ]);
-      setHub(h);
+      onHubSummaryLoaded?.(h);
       setHierarchy(hier);
       setCustomDecks(decks);
       if (hier.length > 0) {
-        const expanded: Record<string, boolean> = {};
-        hier.forEach((m) => {
-          expanded[m.mega_category] = true;
+        setExpandedMegas((prev) => {
+          if (Object.keys(prev).length > 0) return prev;
+          const expanded: Record<string, boolean> = {};
+          hier.forEach((m) => {
+            expanded[m.mega_category] = true;
+          });
+          return expanded;
         });
-        setExpandedMegas(expanded);
       }
     } catch {
       // fallback offline
@@ -72,23 +92,16 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
   }, [allCards.length]);
 
   const selectedVisibleCount = useMemo(
-    () => allCards.filter((c) => selectedSubs.includes(c.subCategory || c.conceptCategory || 'General') && (filterType === 'ALL' || (filterType === 'VOCABULARY' ? c.cardType !== 'PHRASE' : c.cardType === 'PHRASE')) && !excludedCardIds.includes(c.id)).length,
+    () =>
+      allCards.filter(
+        (c) =>
+          selectedSubs.includes(c.subCategory || c.conceptCategory || 'General') &&
+          (filterType === 'ALL' ||
+            (filterType === 'VOCABULARY' ? c.cardType !== 'PHRASE' : c.cardType === 'PHRASE')) &&
+          !excludedCardIds.includes(c.id)
+      ).length,
     [allCards, selectedSubs, filterType, excludedCardIds]
   );
-
-  const handleStartSm2Batch = async () => {
-    setLoadingBatch(true);
-    try {
-      const res = await flashcardApiService.getPaginatedDue({ onlyDue: true });
-      if (res.cards.length > 0) {
-        onStartStudyCards(res.cards, `Lote SM-2 (${res.cards.length})`);
-      } else if (allCards.length > 0) {
-        onStartStudyCards(allCards.slice(0, hub?.batch_limit || 15), 'Repaso General');
-      }
-    } finally {
-      setLoadingBatch(false);
-    }
-  };
 
   const toggleSub = (subName: string) => {
     setSelectedSubs((prev) =>
@@ -98,7 +111,10 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
 
   const effectiveHierarchy = useMemo<HierarchyMegaCategory[]>(() => {
     if (hierarchy.length > 0) return hierarchy;
-    const megaMap: Record<string, { total_cards: number; due_cards: number; subs: Record<string, any> }> = {};
+    const megaMap: Record<
+      string,
+      { total_cards: number; due_cards: number; subs: Record<string, any> }
+    > = {};
     for (const c of allCards) {
       const lvl = (c.cefrLevel || (c.cardType === 'PHRASE' ? 'A2' : 'A1')).toUpperCase();
       const mega = c.megaCategory || 'Vocabulario General';
@@ -164,8 +180,8 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
       );
       setDeckFeedback(
         created.reused_template
-          ? `✅ Mazo creado reutilizando plantilla (${created.usage_count} usos).`
-          : '✅ Mazo personalizado guardado.'
+          ? `Mazo creado reutilizando plantilla (${created.usage_count} usos).`
+          : 'Mazo personalizado guardado.'
       );
       setDeckName('');
       await loadData();
@@ -174,10 +190,10 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
         await loadData();
         const existingId = err?.detail?.existing_deck_id;
         if (existingId) setHighlightedDeckId(existingId);
-        setDeckFeedback('⚠️ Ya tienes un mazo idéntico guardado.');
+        setDeckFeedback('Ya tienes un mazo idéntico guardado.');
         setActiveTab('CUSTOM_DECKS');
       } else {
-        setDeckFeedback('❌ No se pudo guardar el mazo.');
+        setDeckFeedback('No se pudo guardar el mazo.');
       }
     }
   };
@@ -193,11 +209,30 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
       });
       const finalCards = res.cards.filter((c) => !excludedCardIds.includes(c.id));
       if (finalCards.length > 0) {
-        onStartStudyCards(finalCards, `Selección (${finalCards.length})`);
+        const label =
+          selectedSubs.length === 1
+            ? selectedSubs[0]
+            : `Selección (${finalCards.length})`;
+        onStartStudyCards(finalCards, label);
       } else if (filteredCardsForSelection.length > 0) {
+        const localCards = filteredCardsForSelection.filter(
+          (c) => !excludedCardIds.includes(c.id)
+        );
+        if (localCards.length > 0) {
+          onStartStudyCards(
+            localCards,
+            selectedSubs.length === 1 ? selectedSubs[0] : 'Selección'
+          );
+        }
+      }
+    } catch {
+      const localCards = filteredCardsForSelection.filter(
+        (c) => !excludedCardIds.includes(c.id)
+      );
+      if (localCards.length > 0) {
         onStartStudyCards(
-          filteredCardsForSelection.filter((c) => !excludedCardIds.includes(c.id)),
-          'Selección'
+          localCards,
+          selectedSubs.length === 1 ? selectedSubs[0] : 'Selección'
         );
       }
     } finally {
@@ -224,119 +259,141 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
     try {
       await flashcardApiService.deleteCustomDeck(deckId);
       setCustomDecks((prev) => prev.filter((d) => d.id !== deckId));
-      setDeckFeedback('🗑️ Mazo eliminado.');
+      setDeckFeedback('Mazo eliminado.');
     } catch {
-      setDeckFeedback('❌ No se pudo eliminar el mazo.');
+      setDeckFeedback('No se pudo eliminar el mazo.');
     }
   };
 
   return (
     <View style={styles.container}>
+      {/* Segmented Tabs limpios (2 pestañas: Jerarquía y Mis Mazos) */}
       <View style={styles.tabsRow}>
-        {(
-          [
-            { id: 'HUB', label: '⚡ Mazo Home' },
-            { id: 'HIERARCHY', label: '🗂️ Clasificación' },
-            { id: 'CUSTOM_DECKS', label: `⭐ Mazos (${customDecks.length})` },
-          ] as const
-        ).map((t) => (
-          <TouchableOpacity
-            key={t.id}
-            onPress={() => setActiveTab(t.id)}
-            style={[styles.tabBtn, activeTab === t.id && styles.tabBtnActive]}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => {
+            setActiveTab('HIERARCHY');
+            setDeckFeedback(null);
+          }}
+          style={[styles.tabBtn, activeTab === 'HIERARCHY' && styles.tabBtnActive]}
+        >
+          <FolderKanban
+            size={14}
+            color={activeTab === 'HIERARCHY' ? '#1C1B1B' : '#5E5E5E'}
+          />
+          <Text
+            style={[styles.tabText, activeTab === 'HIERARCHY' && styles.tabTextActive]}
+            numberOfLines={1}
           >
-            <Text style={styles.tabText}>{t.label}</Text>
-          </TouchableOpacity>
-        ))}
+            Por Niveles (A1/A2)
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => setActiveTab('CUSTOM_DECKS')}
+          style={[styles.tabBtn, activeTab === 'CUSTOM_DECKS' && styles.tabBtnActive]}
+        >
+          <Sparkles
+            size={14}
+            color={activeTab === 'CUSTOM_DECKS' ? '#1C1B1B' : '#166534'}
+          />
+          <Text
+            style={[styles.tabText, activeTab === 'CUSTOM_DECKS' && styles.tabTextActive]}
+            numberOfLines={1}
+          >
+            Mis Mazos ({customDecks.length})
+          </Text>
+        </TouchableOpacity>
       </View>
 
-      {activeTab === 'HUB' && (
-        <View style={{ gap: 10 }}>
-          <View style={styles.statsRow}>
-            <View style={styles.statBox}>
-              <Text style={styles.statLabel}>Pendientes</Text>
-              <Text style={styles.statVal}>{hub?.total_due ?? allCards.length}</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statLabel}>Lote ({hub?.learning_pace ?? 'MEDIUM'})</Text>
-              <Text style={styles.statVal}>{hub?.batch_limit ?? 15}</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statLabel}>Total</Text>
-              <Text style={styles.statVal}>{hub?.total_cards ?? allCards.length}</Text>
-            </View>
-          </View>
-
-          {hub?.avalanche_active && (
-            <View style={styles.avalancheBox}>
-              <Text style={styles.avalancheText}>
-                ⚠️ Regla Anti-Avalancha (&gt;50 pendientes): priorizamos tu repaso SM-2.
-              </Text>
-            </View>
-          )}
-
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <TouchableOpacity
-              disabled={loadingBatch}
-              onPress={handleStartSm2Batch}
-              style={styles.primaryBtn}
-            >
-              <Text style={styles.primaryBtnText}>
-                {loadingBatch ? 'Cargando...' : '⚡ Repasar lote SM-2'}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={onShowAllCards} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>📚 Todas</Text>
-            </TouchableOpacity>
-          </View>
+      {deckFeedback && (
+        <View style={styles.feedbackBox}>
+          <Text style={styles.feedbackText}>{deckFeedback}</Text>
+          <TouchableOpacity
+            onPress={() => setDeckFeedback(null)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <X size={14} color="#765A00" />
+          </TouchableOpacity>
         </View>
       )}
 
       {activeTab === 'HIERARCHY' && (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 10 }}>
+          {/* Selector de Nivel A1 / A2 + Mezclar */}
           <View style={styles.filterRow}>
-            {(['A1', 'A2'] as const).map((lvl) => (
-              <TouchableOpacity
-                key={lvl}
-                onPress={() => {
-                  setMixLevels(false);
-                  setLevelTab(lvl);
-                }}
-                style={[styles.miniPill, !mixLevels && levelTab === lvl && styles.miniPillDark]}
-              >
-                <Text style={[styles.miniPillText, !mixLevels && levelTab === lvl && { color: '#FFF' }]}>
-                  Nivel {lvl}
-                </Text>
-              </TouchableOpacity>
-            ))}
+            {(['A1', 'A2'] as const).map((lvl) => {
+              const isSelected = !mixLevels && levelTab === lvl;
+              return (
+                <TouchableOpacity
+                  key={lvl}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    setMixLevels(false);
+                    setLevelTab(lvl);
+                  }}
+                  style={[styles.levelPill, isSelected && styles.levelPillActive]}
+                >
+                  <Text
+                    style={[
+                      styles.levelPillText,
+                      isSelected && styles.levelPillTextActive,
+                    ]}
+                  >
+                    Nivel {lvl}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
             <TouchableOpacity
+              activeOpacity={0.8}
               onPress={() => setMixLevels((v) => !v)}
-              style={[styles.miniPill, mixLevels && { backgroundColor: '#E6F4EA' }]}
+              style={[styles.levelPill, mixLevels && styles.mixPillActive]}
             >
-              <Text style={styles.miniPillText}>{mixLevels ? '✓ Mezclar A1+A2' : 'Mezclar A1+A2'}</Text>
+              <Text
+                style={[styles.levelPillText, mixLevels && styles.mixPillTextActive]}
+              >
+                {mixLevels ? '✓ Mezclar A1+A2' : 'Mezclar A1+A2'}
+              </Text>
             </TouchableOpacity>
           </View>
 
-          <View style={styles.filterRow}>
-            {(['ALL', 'VOCABULARY', 'PHRASE'] as const).map((ft) => (
-              <TouchableOpacity
-                key={ft}
-                onPress={() => setFilterType(ft)}
-                style={[styles.miniPill, filterType === ft && { backgroundColor: '#FFD400' }]}
-              >
-                <Text style={styles.miniPillText}>
-                  {ft === 'ALL' ? 'Combinado' : ft === 'VOCABULARY' ? 'Solo Palabras' : 'Frases útiles'}
-                </Text>
-              </TouchableOpacity>
-            ))}
+          {/* Segmented filter de tipo de tarjeta */}
+          <View style={styles.typeSegmentedRow}>
+            {(['ALL', 'VOCABULARY', 'PHRASE'] as const).map((ft) => {
+              const active = filterType === ft;
+              return (
+                <TouchableOpacity
+                  key={ft}
+                  activeOpacity={0.8}
+                  onPress={() => setFilterType(ft)}
+                  style={[styles.typeSegmentBtn, active && styles.typeSegmentBtnActive]}
+                >
+                  <Text
+                    style={[styles.typeSegmentText, active && styles.typeSegmentTextActive]}
+                  >
+                    {ft === 'ALL'
+                      ? 'Combinado'
+                      : ft === 'VOCABULARY'
+                      ? 'Solo Palabras'
+                      : 'Frases útiles'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
+          {/* Acordeones de Mega-Categorías */}
           {(() => {
             const visibleMegas = effectiveHierarchy
               .map((mega) => ({
                 mega,
                 visibleSubs: mega.subcategories.filter((s) => {
-                  const lvlOk = mixLevels || s.cefr_levels.length === 0 || s.cefr_levels.includes(levelTab);
+                  const lvlOk =
+                    mixLevels ||
+                    s.cefr_levels.length === 0 ||
+                    s.cefr_levels.includes(levelTab);
                   if (!lvlOk) return false;
                   if (filterType === 'VOCABULARY' && s.vocabulary_count === 0) return false;
                   if (filterType === 'PHRASE' && s.phrase_count === 0) return false;
@@ -347,18 +404,19 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
 
             if (visibleMegas.length === 0) {
               return (
-                <View style={{ padding: 14, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: '#CCC', alignItems: 'center', gap: 8 }}>
+                <View style={styles.emptyCard}>
                   <Text style={styles.emptyText}>
                     No tienes tarjetas en {mixLevels ? 'esta selección' : `Nivel ${levelTab}`} con este filtro.
                   </Text>
                   <TouchableOpacity
+                    activeOpacity={0.85}
                     onPress={() => {
                       setMixLevels(true);
                       setFilterType('ALL');
                     }}
-                    style={styles.barBtnYellow}
+                    style={styles.emptyActionBtn}
                   >
-                    <Text style={styles.barBtnText}>Mezclar A1+A2 (Combinado)</Text>
+                    <Text style={styles.emptyActionBtnText}>Mezclar A1+A2</Text>
                   </TouchableOpacity>
                 </View>
               );
@@ -370,6 +428,7 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
               return (
                 <View key={mega.mega_category} style={styles.megaBox}>
                   <TouchableOpacity
+                    activeOpacity={0.8}
                     onPress={() =>
                       setExpandedMegas((prev) => ({
                         ...prev,
@@ -378,11 +437,21 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
                     }
                     style={styles.megaHeader}
                   >
-                    <Text style={styles.megaTitle}>
-                      {mega.mega_category} ({visibleSubs.length})
-                    </Text>
-                    <Text>{isOpen ? '▼' : '▶'}</Text>
+                    <View style={styles.megaHeaderLeft}>
+                      <Text style={styles.megaTitle} numberOfLines={1}>
+                        {mega.mega_category}
+                      </Text>
+                      <View style={styles.megaCountBadge}>
+                        <Text style={styles.megaCountText}>{visibleSubs.length}</Text>
+                      </View>
+                    </View>
+                    {isOpen ? (
+                      <ChevronDown size={16} color="#5E5E5E" />
+                    ) : (
+                      <ChevronRight size={16} color="#5E5E5E" />
+                    )}
                   </TouchableOpacity>
+
                   {isOpen && (
                     <View style={styles.subGrid}>
                       {visibleSubs.map((sub) => {
@@ -396,13 +465,30 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
                         return (
                           <TouchableOpacity
                             key={sub.name}
+                            activeOpacity={0.8}
                             onPress={() => toggleSub(sub.name)}
-                            style={[styles.subPill, selected && { backgroundColor: '#FFD400' }]}
+                            style={[styles.subTile, selected && styles.subTileSelected]}
                           >
-                            <Text style={styles.subText} numberOfLines={1}>
-                              {selected ? '✓ ' : ''}
-                              {sub.name} ({count})
-                            </Text>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.subTitle} numberOfLines={1}>
+                                {sub.name}
+                              </Text>
+                              <Text style={styles.subMeta} numberOfLines={1}>
+                                {sub.vocabulary_count} pal · {sub.phrase_count} fr
+                              </Text>
+                            </View>
+                            <View
+                              style={[
+                                styles.subCountBadge,
+                                selected && styles.subCountBadgeSelected,
+                              ]}
+                            >
+                              {selected ? (
+                                <Check size={12} color="#1C1B1B" strokeWidth={3} />
+                              ) : (
+                                <Text style={styles.subCountText}>{count}</Text>
+                              )}
+                            </View>
                           </TouchableOpacity>
                         );
                       })}
@@ -413,75 +499,171 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
             });
           })()}
 
+          {/* Barra inferior de acción multi-selección */}
           {selectedSubs.length > 0 && (
             <View style={styles.selectionBar}>
-              <Text style={styles.selectionText}>
-                {selectedSubs.length} subcat • {selectedVisibleCount} tarjetas
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                <TouchableOpacity onPress={() => setShowCustomizeModal(true)} style={styles.barBtnWhite}>
-                  <Text style={styles.barBtnText}>✎ Personalizar</Text>
+              <View style={styles.selectionHeaderRow}>
+                <Text style={styles.selectionText}>
+                  {selectedSubs.length}{' '}
+                  {selectedSubs.length === 1 ? 'tema' : 'temas'} ·{' '}
+                  <Text style={styles.selectionHighlight}>
+                    {selectedVisibleCount} tarjetas
+                  </Text>
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setSelectedSubs([])}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text style={styles.selectionClearText}>Limpiar</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={handleSaveCustomDeck} style={styles.barBtnGreen}>
-                  <Text style={styles.barBtnText}>Guardar</Text>
+              </View>
+
+              <View style={styles.selectionActionsRow}>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setShowCustomizeModal(true)}
+                  style={styles.barBtnWhite}
+                >
+                  <SlidersHorizontal size={13} color="#1C1B1B" />
+                  <Text style={styles.barBtnText}>Personalizar</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={handleStudySelection} style={styles.barBtnYellow}>
-                  <Text style={styles.barBtnText}>▶ Estudiar</Text>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={handleSaveCustomDeck}
+                  style={styles.barBtnGreen}
+                >
+                  <BookmarkPlus size={13} color="#166534" />
+                  <Text style={[styles.barBtnText, { color: '#166534' }]}>Guardar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  disabled={loadingBatch}
+                  onPress={handleStudySelection}
+                  style={styles.barBtnYellow}
+                >
+                  <Play size={12} color="#1C1B1B" fill="#1C1B1B" />
+                  <Text style={styles.barBtnText}>
+                    {loadingBatch ? 'Cargando...' : 'Estudiar'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(tabs)/audio' as any,
+                      params: {
+                        source: 'TOPICS',
+                        subCategories: selectedSubs.join(','),
+                        label:
+                          selectedSubs.length === 1
+                            ? selectedSubs[0]
+                            : `${selectedSubs.length} temas`,
+                      },
+                    })
+                  }
+                  style={styles.barBtnAudio}
+                  accessibilityRole="button"
+                  accessibilityLabel="Practicar selección en Audio Lab"
+                >
+                  <Headphones size={14} color="#166534" />
                 </TouchableOpacity>
               </View>
             </View>
           )}
-
         </View>
       )}
-
-      {deckFeedback && <Text style={[styles.feedbackText, { marginTop: 6 }]}>{deckFeedback}</Text>}
 
       {activeTab === 'CUSTOM_DECKS' && (
         <View style={{ gap: 8 }}>
           {customDecks.length === 0 ? (
-            <Text style={styles.emptyText}>Aún no tienes mazos personalizados.</Text>
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyText}>
+                Aún no tienes mazos personalizados. Selecciona temas en Por Niveles para crear uno.
+              </Text>
+            </View>
           ) : (
-            customDecks.map((deck) => (
-              <View
-                key={deck.id}
-                style={[
-                  styles.deckRow,
-                  highlightedDeckId === deck.id && { backgroundColor: '#FFF8E1', borderColor: '#D97706' },
-                ]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.deckTitle}>{deck.custom_name}</Text>
-                  <Text style={styles.deckSub} numberOfLines={1}>
-                    {deck.definition.subcategories.join(', ')} • {deck.usage_count} uso(s)
-                  </Text>
+            customDecks.map((deck) => {
+              const isHighlighted = highlightedDeckId === deck.id;
+              return (
+                <View
+                  key={deck.id}
+                  style={[styles.deckRow, isHighlighted && styles.deckRowHighlighted]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.deckTitle} numberOfLines={1}>
+                      {deck.custom_name}
+                    </Text>
+                    <Text style={styles.deckSub} numberOfLines={1}>
+                      {deck.definition.subcategories.join(', ')} · {deck.usage_count} uso(s)
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    disabled={loadingBatch}
+                    onPress={() => handleStudyCustomDeck(deck)}
+                    style={styles.deckStudyBtn}
+                  >
+                    <Play size={12} color="#1C1B1B" fill="#1C1B1B" />
+                    <Text style={styles.deckStudyBtnText}>Estudiar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/(tabs)/audio' as any,
+                        params: {
+                          source: 'CUSTOM_DECK',
+                          customDeckId: deck.id,
+                          label: deck.custom_name,
+                        },
+                      })
+                    }
+                    style={styles.barBtnAudio}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Practicar mazo ${deck.custom_name} en Audio Lab`}
+                  >
+                    <Headphones size={14} color="#166534" />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => handleDeleteDeck(deck.id)}
+                    style={styles.delBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Eliminar mazo ${deck.custom_name}`}
+                  >
+                    <Trash2 size={14} color="#DC2626" />
+                  </TouchableOpacity>
                 </View>
-                <TouchableOpacity onPress={() => handleStudyCustomDeck(deck)} style={styles.barBtnYellow}>
-                  <Text style={styles.barBtnText}>▶ Estudiar</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => handleDeleteDeck(deck.id)} style={styles.delBtn}>
-                  <Text style={{ color: '#DC2626', fontWeight: '900' }}>✕</Text>
-                </TouchableOpacity>
-              </View>
-            ))
+              );
+            })
           )}
         </View>
       )}
 
-      <Modal visible={showCustomizeModal} transparent animationType="slide" onRequestClose={() => setShowCustomizeModal(false)}>
+      {/* Modal para Personalizar Palabras del Mazo */}
+      <Modal
+        visible={showCustomizeModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowCustomizeModal(false)}
+      >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>✎ Personalizar palabras</Text>
-              <TouchableOpacity onPress={() => setShowCustomizeModal(false)}>
-                <Text style={{ fontWeight: '900' }}>✕</Text>
+              <Text style={styles.modalTitle}>Personalizar palabras</Text>
+              <TouchableOpacity
+                onPress={() => setShowCustomizeModal(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={16} color="#5E5E5E" />
               </TouchableOpacity>
             </View>
-            <ScrollView style={{ padding: 12 }}>
+            <ScrollView style={{ padding: 14 }} showsVerticalScrollIndicator={false}>
               <TextInput
                 value={deckName}
                 onChangeText={setDeckName}
                 placeholder="Nombre del mazo (opcional)"
+                placeholderTextColor="#747878"
                 style={styles.input}
               />
               {Object.entries(cardsGroupedBySub).map(([sub, list]) => (
@@ -492,26 +674,50 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
                     return (
                       <TouchableOpacity
                         key={c.id}
+                        activeOpacity={0.75}
                         onPress={() =>
                           setExcludedCardIds((prev) =>
-                            prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                            prev.includes(c.id)
+                              ? prev.filter((id) => id !== c.id)
+                              : [...prev, c.id]
                           )
                         }
                         style={styles.checkRow}
                       >
-                        <Text style={excluded ? { textDecorationLine: 'line-through', color: '#888' } : { fontWeight: '700' }}>
+                        <Text
+                          style={[
+                            styles.checkRowText,
+                            excluded && styles.checkRowTextExcluded,
+                          ]}
+                          numberOfLines={1}
+                        >
                           {c.targetWord} — {c.nativeTranslation}
                         </Text>
-                        <Text>{excluded ? '☐' : '☑'}</Text>
+                        <View
+                          style={[
+                            styles.checkBox,
+                            !excluded && styles.checkBoxChecked,
+                          ]}
+                        >
+                          {!excluded && (
+                            <Check size={12} color="#1C1B1B" strokeWidth={3} />
+                          )}
+                        </View>
                       </TouchableOpacity>
                     );
                   })}
                 </View>
               ))}
             </ScrollView>
-            <TouchableOpacity onPress={() => setShowCustomizeModal(false)} style={styles.modalDoneBtn}>
-              <Text style={styles.barBtnText}>Listo</Text>
-            </TouchableOpacity>
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setShowCustomizeModal(false)}
+                style={styles.modalDoneBtn}
+              >
+                <Text style={styles.modalDoneBtnText}>Listo</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -520,50 +726,485 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { backgroundColor: '#FFFDF7', borderWidth: 2, borderColor: '#000', borderRadius: 16, padding: 12, marginBottom: 14 },
-  tabsRow: { flexDirection: 'row', gap: 6, marginBottom: 10, flexWrap: 'wrap' },
-  tabBtn: { paddingHorizontal: 10, paddingVertical: 6, borderWidth: 2, borderColor: '#000', borderRadius: 10, backgroundColor: '#FFF' },
-  tabBtnActive: { backgroundColor: '#FFD400' },
-  tabText: { fontSize: 11, fontWeight: '900', color: '#000' },
-  statsRow: { flexDirection: 'row', gap: 8 },
-  statBox: { flex: 1, padding: 8, backgroundColor: '#FFF', borderWidth: 2, borderColor: '#000', borderRadius: 10 },
-  statLabel: { fontSize: 10, fontWeight: '800', color: '#666' },
-  statVal: { fontSize: 18, fontWeight: '900', color: '#000' },
-  avalancheBox: { padding: 8, backgroundColor: '#FEF3C7', borderWidth: 2, borderColor: '#B45309', borderRadius: 10 },
-  avalancheText: { fontSize: 11, fontWeight: '700', color: '#78350F' },
-  primaryBtn: { flex: 1, padding: 10, backgroundColor: '#FFD400', borderWidth: 2, borderColor: '#000', borderRadius: 10, alignItems: 'center' },
-  primaryBtnText: { fontWeight: '900', fontSize: 12, color: '#000' },
-  secondaryBtn: { padding: 10, backgroundColor: '#FFF', borderWidth: 2, borderColor: '#000', borderRadius: 10, alignItems: 'center' },
-  secondaryBtnText: { fontWeight: '900', fontSize: 12, color: '#000' },
-  filterRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  miniPill: { paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: '#000', borderRadius: 8, backgroundColor: '#FFF' },
-  miniPillDark: { backgroundColor: '#000' },
-  miniPillText: { fontSize: 11, fontWeight: '800', color: '#000' },
-  megaBox: { borderWidth: 2, borderColor: '#000', borderRadius: 10, backgroundColor: '#FFF', overflow: 'hidden' },
-  megaHeader: { padding: 8, backgroundColor: '#F5F5F5', flexDirection: 'row', justifyContent: 'space-between' },
-  megaTitle: { fontSize: 12, fontWeight: '900', color: '#000' },
-  subGrid: { padding: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  subPill: { paddingHorizontal: 8, paddingVertical: 6, borderWidth: 1, borderColor: '#000', borderRadius: 8, backgroundColor: '#FFF' },
-  subText: { fontSize: 11, fontWeight: '700', color: '#000' },
-  selectionBar: { padding: 10, backgroundColor: '#000', borderRadius: 10, gap: 8 },
-  selectionText: { color: '#FFF', fontSize: 11, fontWeight: '800' },
-  barBtnWhite: { paddingHorizontal: 8, paddingVertical: 5, backgroundColor: '#FFF', borderRadius: 6 },
-  barBtnGreen: { paddingHorizontal: 8, paddingVertical: 5, backgroundColor: '#6EE7B7', borderRadius: 6 },
-  barBtnYellow: { paddingHorizontal: 10, paddingVertical: 5, backgroundColor: '#FFD400', borderRadius: 6, borderWidth: 1, borderColor: '#000' },
-  barBtnText: { fontSize: 11, fontWeight: '900', color: '#000' },
-  feedbackText: { fontSize: 11, fontWeight: '700', color: '#000', backgroundColor: '#F3F4F6', padding: 8, borderRadius: 8 },
-  emptyText: { fontSize: 12, color: '#666', paddingVertical: 8 },
-  deckRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderWidth: 2, borderColor: '#000', borderRadius: 10, backgroundColor: '#FFF' },
-  deckTitle: { fontSize: 13, fontWeight: '900', color: '#000' },
-  deckSub: { fontSize: 11, color: '#666' },
-  delBtn: { padding: 6, borderWidth: 1, borderColor: '#000', borderRadius: 6, backgroundColor: '#FEE2E2' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 16 },
-  modalCard: { backgroundColor: '#FFF', borderWidth: 3, borderColor: '#000', borderRadius: 16, maxHeight: '80%', overflow: 'hidden' },
-  modalHeader: { backgroundColor: '#FFD400', padding: 12, borderBottomWidth: 2, borderColor: '#000', flexDirection: 'row', justifyContent: 'space-between' },
-  modalTitle: { fontWeight: '900', fontSize: 13, color: '#000' },
-  input: { borderWidth: 2, borderColor: '#000', borderRadius: 10, padding: 8, fontSize: 12, marginBottom: 10 },
-  groupBox: { borderWidth: 1, borderColor: '#000', borderRadius: 10, padding: 8, marginBottom: 8 },
-  groupTitle: { fontSize: 12, fontWeight: '900', marginBottom: 4 },
-  checkRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-  modalDoneBtn: { margin: 12, padding: 10, backgroundColor: '#FFD400', borderWidth: 2, borderColor: '#000', borderRadius: 10, alignItems: 'center' },
+  container: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 20,
+    padding: 14,
+    marginBottom: 16,
+    ...SHADOWS.card,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    backgroundColor: '#F1EDEC',
+    borderRadius: 14,
+    padding: 3,
+    gap: 4,
+    marginBottom: 12,
+  },
+  tabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+  },
+  tabBtnActive: {
+    backgroundColor: '#E8B400',
+  },
+  tabText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#5E5E5E',
+  },
+  tabTextActive: {
+    color: '#1C1B1B',
+    fontWeight: '900',
+  },
+  feedbackBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: '#FFF8E1',
+    borderWidth: 1,
+    borderColor: '#FFE082',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  feedbackText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#765A00',
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  levelPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+  },
+  levelPillActive: {
+    backgroundColor: '#1C1B1B',
+    borderColor: '#1C1B1B',
+  },
+  levelPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#1C1B1B',
+  },
+  levelPillTextActive: {
+    color: '#FFFFFF',
+  },
+  mixPillActive: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#86EFAC',
+  },
+  mixPillTextActive: {
+    color: '#166534',
+  },
+  typeSegmentedRow: {
+    flexDirection: 'row',
+    backgroundColor: '#F7F3F2',
+    borderRadius: 12,
+    padding: 3,
+    gap: 3,
+  },
+  typeSegmentBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  typeSegmentBtnActive: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  typeSegmentText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#5E5E5E',
+  },
+  typeSegmentTextActive: {
+    color: '#1C1B1B',
+    fontWeight: '900',
+  },
+  megaBox: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  megaHeader: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#FDF8F8',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  megaHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    marginRight: 8,
+  },
+  megaTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#1C1B1B',
+    flexShrink: 1,
+  },
+  megaCountBadge: {
+    backgroundColor: '#FFF8E1',
+    borderWidth: 1,
+    borderColor: '#FFE082',
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+  },
+  megaCountText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#765A00',
+  },
+  subGrid: {
+    padding: 10,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  subTile: {
+    width: '48%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  subTileSelected: {
+    backgroundColor: '#FFF8E1',
+    borderColor: '#E8B400',
+  },
+  subTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1C1B1B',
+  },
+  subMeta: {
+    fontSize: 10,
+    color: '#5E5E5E',
+    marginTop: 1,
+  },
+  subCountBadge: {
+    minWidth: 24,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 999,
+    backgroundColor: '#F1EDEC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subCountBadgeSelected: {
+    backgroundColor: '#E8B400',
+  },
+  subCountText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#5E5E5E',
+  },
+  selectionBar: {
+    padding: 12,
+    backgroundColor: '#1C1B1B',
+    borderRadius: 16,
+    gap: 10,
+  },
+  selectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  selectionText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  selectionHighlight: {
+    color: '#FFE082',
+    fontWeight: '900',
+  },
+  selectionClearText: {
+    color: '#D4D4D8',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  selectionActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  barBtnWhite: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+  },
+  barBtnGreen: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    backgroundColor: '#DCFCE7',
+    borderRadius: 10,
+  },
+  barBtnYellow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    backgroundColor: '#E8B400',
+    borderRadius: 10,
+  },
+  barBtnText: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#1C1B1B',
+  },
+  emptyCard: {
+    paddingVertical: 18,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: COLORS.border,
+    backgroundColor: '#FDF8F8',
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyText: {
+    fontSize: 12,
+    color: '#5E5E5E',
+    textAlign: 'center',
+    lineHeight: 17,
+  },
+  emptyActionBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#E8B400',
+  },
+  emptyActionBtnText: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#1C1B1B',
+  },
+  deckRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+  },
+  deckRowHighlighted: {
+    backgroundColor: '#FFFDF5',
+    borderColor: '#E8B400',
+    borderWidth: 1.5,
+  },
+  deckTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#1C1B1B',
+  },
+  deckSub: {
+    fontSize: 11,
+    color: '#5E5E5E',
+    marginTop: 2,
+  },
+  deckStudyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#E8B400',
+  },
+  deckStudyBtnText: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#1C1B1B',
+  },
+  delBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    backgroundColor: '#FEF2F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 24,
+    maxHeight: '82%',
+    overflow: 'hidden',
+    ...SHADOWS.card,
+  },
+  modalHeader: {
+    backgroundColor: '#FFFDF5',
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderColor: '#EFEAE8',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: {
+    fontWeight: '900',
+    fontSize: 16,
+    color: '#1C1B1B',
+  },
+  modalCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#F1EDEC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#FDF8F8',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: '#1C1B1B',
+    marginBottom: 12,
+  },
+  groupBox: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#FDF8F8',
+    borderRadius: 14,
+    padding: 10,
+    marginBottom: 10,
+  },
+  groupTitle: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#1C1B1B',
+    marginBottom: 6,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#EFEAE8',
+    marginBottom: 5,
+  },
+  checkRowText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1C1B1B',
+  },
+  checkRowTextExcluded: {
+    textDecorationLine: 'line-through',
+    color: '#9CA3AF',
+    fontWeight: '500',
+  },
+  checkBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#C4C7C7',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkBoxChecked: {
+    backgroundColor: '#E8B400',
+    borderColor: '#E8B400',
+  },
+  modalFooter: {
+    padding: 14,
+    borderTopWidth: 1,
+    borderColor: '#EFEAE8',
+    backgroundColor: '#FFFFFF',
+  },
+  modalDoneBtn: {
+    paddingVertical: 12,
+    backgroundColor: '#E8B400',
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  modalDoneBtnText: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    color: '#1C1B1B',
+  },
+  barBtnAudio: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#86EFAC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

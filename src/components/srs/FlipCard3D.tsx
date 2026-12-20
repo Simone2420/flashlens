@@ -20,7 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Volume2, RotateCw, Eye, Star } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { COLORS, SPACING } from '../../constants/theme';
+import { COLORS, SPACING, SHADOWS } from '../../constants/theme';
 import { Flashcard, MazoFrontMode, ReviewRating } from '../../types';
 import { AudioService } from '../../services/audioService';
 import { Badge } from '../common/Badge';
@@ -59,6 +59,7 @@ export const getCardEmoji = (card: Flashcard) => {
 };
 
 const getCategoryBadgeLabel = (card: Flashcard): string => {
+  if (card.cardType === 'PHRASE') return '💬 Frase útil';
   if (card.createdVia === 'CAMERA') return '📸 Captura Lens';
   switch (card.conceptCategory) {
     case 'ACTION_VERB': return '🏃‍♂️ Verbo de Acción';
@@ -120,13 +121,31 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
     )
   );
 
+  const { profile, updatePreferences } = useUserStore();
+  const [frontMode, setFrontMode] = useState<MazoFrontMode>(
+    profile.mazoFrontMode || 'ENGLISH_IMAGE'
+  );
+  const [minimalMode, setMinimalMode] = useState<boolean>(
+    (profile.mazoFrontMode || 'ENGLISH_IMAGE') === 'IMAGE_ONLY'
+      ? false
+      : Boolean(profile.mazoMinimalMode)
+  );
+
+  useEffect(() => {
+    const nextFront = profile.mazoFrontMode || 'ENGLISH_IMAGE';
+    setFrontMode(nextFront);
+    setMinimalMode(nextFront === 'IMAGE_ONLY' ? false : Boolean(profile.mazoMinimalMode));
+  }, [profile.mazoFrontMode, profile.mazoMinimalMode]);
+
   useEffect(() => {
     // Reset flip state when card changes
     setIsFlipped(false);
     rotation.value = 0;
     setHasImageError(false);
 
-    if (autoPlayAudio) {
+    // Solo reproducir en el frente cuando el texto en inglés ya está visible (evita spoilers en ES+Img / Solo Img)
+    const activeFront = profile.mazoFrontMode || 'ENGLISH_IMAGE';
+    if (autoPlayAudio && activeFront === 'ENGLISH_IMAGE') {
       AudioService.speak(card.targetWord, 'en-US');
     }
   }, [card.id]);
@@ -199,12 +218,6 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
     AudioService.speak(text, 'en-US');
   };
 
-  const { profile, updatePreferences } = useUserStore();
-  const [frontMode, setFrontMode] = useState<MazoFrontMode>(profile.mazoFrontMode || 'ENGLISH_IMAGE');
-  const [minimalMode, setMinimalMode] = useState<boolean>(
-    frontMode === 'IMAGE_ONLY' ? false : Boolean(profile.mazoMinimalMode)
-  );
-
   const handleFrontModeChange = async (mode: MazoFrontMode) => {
     setFrontMode(mode);
     if (mode === 'IMAGE_ONLY') setMinimalMode(false);
@@ -230,59 +243,87 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
   };
 
   const effectiveImage = card.customLocalImageUrl || card.imageUrl;
+  const isPhrase = card.cardType === 'PHRASE';
+  const showMinimalTextStage = minimalMode && frontMode !== 'IMAGE_ONLY';
+  const showContext =
+    Boolean(card.contextSentence) &&
+    card.contextSentence.trim().toLowerCase() !== card.targetWord.trim().toLowerCase();
+  const verbFormEntries = [
+    { label: 'Base', value: card.verbForms?.base },
+    { label: 'Pasado', value: card.verbForms?.past },
+    { label: 'Participio', value: card.verbForms?.participle },
+  ].filter((item): item is { label: string; value: string } => Boolean(item.value));
+  const frontPromptLabel =
+    frontMode === 'IMAGE_ONLY'
+      ? 'Adquisición visual · Solo imagen'
+      : frontMode === 'SPANISH_IMAGE'
+      ? '¿Cómo se dice en inglés?'
+      : '¿Qué significa en español?';
+  const adaptiveWordSize =
+    isPhrase || (card.targetWord || '').length > 22 ? 20 : 26;
 
   return (
     <View style={styles.container}>
-      {/* Barra de Modos v1.2 */}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', width: '100%', marginBottom: 8, gap: 6 }}>
-        <View style={{ flexDirection: 'row', gap: 4 }}>
+      {/* Barra de Modos v1.2 — Segmented editorial limpio */}
+      <View style={styles.modeBarRow}>
+        <View style={styles.modeSegmentedTrack}>
           {(
             [
-              { id: 'ENGLISH_IMAGE', label: 'EN+Img' },
-              { id: 'SPANISH_IMAGE', label: 'ES+Img' },
+              { id: 'ENGLISH_IMAGE', label: 'EN + Img' },
+              { id: 'SPANISH_IMAGE', label: 'ES + Img' },
               { id: 'IMAGE_ONLY', label: 'Solo Img' },
             ] as const
-          ).map((m) => (
-            <TouchableOpacity
-              key={m.id}
-              onPress={() => handleFrontModeChange(m.id)}
-              style={{
-                paddingHorizontal: 8,
-                paddingVertical: 4,
-                borderWidth: 1,
-                borderColor: '#000',
-                borderRadius: 6,
-                backgroundColor: frontMode === m.id ? '#FFD400' : '#FFF',
-              }}
-            >
-              <Text style={{ fontSize: 10, fontWeight: '900', color: '#000' }}>{m.label}</Text>
-            </TouchableOpacity>
-          ))}
+          ).map((m) => {
+            const active = frontMode === m.id;
+            return (
+              <TouchableOpacity
+                key={m.id}
+                activeOpacity={0.85}
+                onPress={() => handleFrontModeChange(m.id)}
+                style={[styles.modeSegmentPill, active && styles.modeSegmentPillActive]}
+              >
+                <Text style={[styles.modeSegmentText, active && styles.modeSegmentTextActive]}>
+                  {m.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
         <TouchableOpacity
+          activeOpacity={0.8}
           disabled={frontMode === 'IMAGE_ONLY'}
           onPress={handleMinimalToggle}
-          style={{
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderWidth: 1,
-            borderColor: '#000',
-            borderRadius: 6,
-            backgroundColor: frontMode === 'IMAGE_ONLY' ? '#F3F4F6' : minimalMode ? '#000' : '#FFF',
-          }}
+          style={[
+            styles.minimalTogglePill,
+            frontMode === 'IMAGE_ONLY' && styles.minimalToggleDisabled,
+            frontMode !== 'IMAGE_ONLY' && minimalMode && styles.minimalToggleActive,
+          ]}
         >
-          <Text style={{ fontSize: 10, fontWeight: '800', color: frontMode === 'IMAGE_ONLY' ? '#9CA3AF' : minimalMode ? '#FFF' : '#000' }}>
-            {frontMode === 'IMAGE_ONLY' ? 'Min (N/A)' : minimalMode ? 'Min: ON' : 'Min: OFF'}
+          <Text
+            style={[
+              styles.minimalToggleText,
+              frontMode === 'IMAGE_ONLY' && styles.minimalToggleTextDisabled,
+              frontMode !== 'IMAGE_ONLY' && minimalMode && styles.minimalToggleTextActive,
+            ]}
+          >
+            {frontMode === 'IMAGE_ONLY' ? 'Minimal N/A' : minimalMode ? 'Minimal ON' : 'Minimal'}
           </Text>
         </TouchableOpacity>
       </View>
 
       {/* Contenedor de la Tarjeta Flip */}
       <View style={styles.cardWrapper}>
-        {/* LADO A: ESTÍMULO VISUAL & AUDITIVO (Texto oculto) */}
-        <Animated.View style={[styles.card, styles.cardFront, frontAnimatedStyle]}>
+        {/* LADO A: ESTÍMULO VISUAL / TEXTUAL */}
+        <Animated.View
+          style={[
+            styles.card,
+            styles.cardFront,
+            isPhrase && styles.cardPhraseAccent,
+            frontAnimatedStyle,
+          ]}
+        >
           <View style={styles.cardHeader}>
-            <Badge label={getCategoryBadgeLabel(card)} variant="default" />
+            <Badge label={getCategoryBadgeLabel(card)} variant={isPhrase ? 'accent' : 'default'} />
             <View style={styles.headerActions}>
               <TouchableOpacity
                 onPress={handleToggleFavorite}
@@ -304,16 +345,18 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                   />
                 </Animated.View>
               </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => handleSpeak(card.targetWord)}
-                style={styles.soundButton}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Escuchar pronunciación en inglés"
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Volume2 size={20} color={COLORS.onSurface} />
-              </TouchableOpacity>
+              {frontMode === 'ENGLISH_IMAGE' && (
+                <TouchableOpacity
+                  onPress={() => handleSpeak(card.targetWord)}
+                  style={styles.soundButton}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Escuchar pronunciación en inglés"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Volume2 size={20} color={COLORS.onSurface} />
+                </TouchableOpacity>
+              )}
             </View>
           </View>
 
@@ -325,50 +368,81 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
             accessibilityRole="button"
             accessibilityLabel="Girar tarjeta para revelar el significado"
           >
-            <View style={styles.imageContainer}>
-              {/* Capa Base: Siempre renderizada para cero pantallas en blanco */}
-              <View style={styles.cardImagePlaceholder}>
-                <View style={styles.emojiCircle}>
-                  <Text style={styles.cardEmoji}>{getCardEmoji(card)}</Text>
-                </View>
-                <Text style={styles.placeholderCategory}>
-                  {card.conceptCategory} • {card.partOfSpeech}
+            {showMinimalTextStage ? (
+              <View style={styles.minimalStage}>
+                <Text style={styles.minimalEyebrow}>
+                  {frontMode === 'SPANISH_IMAGE' ? 'ESPAÑOL → INGLÉS' : 'INGLÉS → ESPAÑOL'}
                 </Text>
-              </View>
-
-              {/* Capa Superior: Imagen real montada con transición suave */}
-              {!minimalMode && effectiveImage && !hasImageError ? (
-                <ExpoImage
-                  source={{ uri: effectiveImage }}
-                  style={[styles.cardImage, StyleSheet.absoluteFillObject]}
-                  contentFit="cover"
-                  transition={250}
-                  cachePolicy="memory-disk"
-                  onError={() => setHasImageError(true)}
-                />
-              ) : null}
-            </View>
-
-            {frontMode !== 'IMAGE_ONLY' && (
-              <View style={{ paddingVertical: 6, paddingHorizontal: 10, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#000', borderRadius: 8, marginBottom: 6, alignItems: 'center' }}>
-                <Text style={{ fontSize: 16, fontWeight: '900', color: '#000' }}>
+                <Text
+                  style={[
+                    styles.minimalMainText,
+                    isPhrase && styles.minimalMainTextPhrase,
+                  ]}
+                >
                   {frontMode === 'SPANISH_IMAGE' ? card.nativeTranslation : card.targetWord}
                 </Text>
               </View>
+            ) : (
+              <>
+                <View style={styles.imageContainer}>
+                  {/* Capa Base: Siempre renderizada para cero pantallas en blanco */}
+                  <View style={styles.cardImagePlaceholder}>
+                    <View style={styles.emojiCircle}>
+                      <Text style={styles.cardEmoji}>{getCardEmoji(card)}</Text>
+                    </View>
+                    <Text style={styles.placeholderCategory}>
+                      {card.conceptCategory} • {card.partOfSpeech}
+                    </Text>
+                  </View>
+
+                  {/* Capa Superior: Imagen real montada con transición suave */}
+                  {effectiveImage && !hasImageError ? (
+                    <ExpoImage
+                      source={{ uri: effectiveImage }}
+                      style={[styles.cardImage, StyleSheet.absoluteFillObject]}
+                      contentFit="cover"
+                      transition={250}
+                      cachePolicy="memory-disk"
+                      onError={() => setHasImageError(true)}
+                    />
+                  ) : null}
+                </View>
+
+                {frontMode !== 'IMAGE_ONLY' && (
+                  <View style={styles.frontWordPill}>
+                    <Text
+                      style={[
+                        styles.frontWordPillText,
+                        isPhrase && styles.frontWordPillTextPhrase,
+                      ]}
+                      numberOfLines={3}
+                    >
+                      {frontMode === 'SPANISH_IMAGE' ? card.nativeTranslation : card.targetWord}
+                    </Text>
+                  </View>
+                )}
+              </>
             )}
 
             <View style={styles.stimulusFooter}>
               <View style={styles.promptBadge}>
-                <Eye size={16} color={COLORS.onSurfaceVariant} />
-                <Text style={styles.promptText}>Recuperación Activa (Texto Oculto)</Text>
+                <Eye size={14} color={COLORS.onSurfaceVariant} />
+                <Text style={styles.promptText}>{frontPromptLabel}</Text>
               </View>
-              <Text style={styles.tapPrompt}>Toca la tarjeta para revelar la respuesta ↻</Text>
+              <Text style={styles.tapPrompt}>Toca la tarjeta para revelar ↻</Text>
             </View>
           </TouchableOpacity>
         </Animated.View>
 
         {/* LADO B: REVELACIÓN & CONTEXTO */}
-        <Animated.View style={[styles.card, styles.cardBack, backAnimatedStyle]}>
+        <Animated.View
+          style={[
+            styles.card,
+            styles.cardBack,
+            isPhrase && styles.cardPhraseAccent,
+            backAnimatedStyle,
+          ]}
+        >
           <View style={styles.cardHeader}>
             <Badge label="Revelación" variant="accent" />
             <View style={styles.headerActions}>
@@ -438,25 +512,70 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                 )}
               </View>
 
-              <Text style={styles.targetWord}>{card.targetWord}</Text>
-              
-              {/* Pronunciación Dual: IPA y Facilitada al estilo Píldora del Día */}
-              <View style={styles.phoneticsRow}>
-                {card.phoneticScript ? (
-                  <Text style={styles.ipaText}>{card.phoneticScript}</Text>
-                ) : null}
-                {card.facilitatedPhonetics ? (
-                  <View style={styles.facilitatedBadge}>
-                    <Text style={styles.facilitatedText}>{`🗣️ "${card.facilitatedPhonetics}"`}</Text>
-                  </View>
-                ) : null}
-              </View>
-              
-              <View style={styles.divider} />
-              
-              <Text style={styles.nativeTranslation}>{card.primaryTranslation || card.nativeTranslation}</Text>
+              {frontMode === 'IMAGE_ONLY' && (
+                <View style={styles.langPillDark}>
+                  <Text style={styles.langPillDarkText}>EN</Text>
+                </View>
+              )}
 
-              {/* 🌟 OTROS SIGNIFICADOS / SINÓNIMOS ADMITIDOS */}
+              <Text style={[styles.targetWord, { fontSize: adaptiveWordSize }]}>
+                {card.targetWord}
+              </Text>
+
+              {/* Pronunciación Dual: IPA y Facilitada */}
+              {(card.phoneticScript || card.facilitatedPhonetics) && (
+                <View style={styles.phoneticsRow}>
+                  {card.phoneticScript ? (
+                    <Text style={styles.ipaText}>{card.phoneticScript}</Text>
+                  ) : null}
+                  {card.facilitatedPhonetics ? (
+                    <View style={styles.facilitatedBadge}>
+                      <Text style={styles.facilitatedText}>{`🗣️ "${card.facilitatedPhonetics}"`}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              )}
+
+              <View style={styles.divider} />
+
+              {frontMode === 'IMAGE_ONLY' && (
+                <View style={styles.langPillGold}>
+                  <Text style={styles.langPillGoldText}>ES</Text>
+                </View>
+              )}
+
+              <Text
+                style={[
+                  styles.nativeTranslation,
+                  frontMode === 'IMAGE_ONLY' && styles.nativeTranslationBilingual,
+                ]}
+              >
+                {card.primaryTranslation || card.nativeTranslation}
+              </Text>
+
+              {/* 3 Formas Verbales Interactivas (con audio por forma) */}
+              {verbFormEntries.length > 0 && (
+                <View style={styles.verbFormsGrid}>
+                  {verbFormEntries.map((vf) => (
+                    <TouchableOpacity
+                      key={vf.label}
+                      activeOpacity={0.8}
+                      onPress={() => handleSpeak(vf.value)}
+                      style={styles.verbFormCard}
+                    >
+                      <View style={styles.verbFormTopRow}>
+                        <Text style={styles.verbFormLabel}>{vf.label}</Text>
+                        <Volume2 size={11} color="#765A00" />
+                      </View>
+                      <Text style={styles.verbFormValue} numberOfLines={1}>
+                        {vf.value}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+
+              {/* Otros Significados / Sinónimos Admitidos */}
               {otherMeanings.length > 0 && (
                 <View style={styles.otherMeaningsContainer}>
                   <Text style={styles.otherMeaningsLabel}>Otros significados:</Text>
@@ -470,7 +589,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                 </View>
               )}
 
-              {/* 📐 FÓRMULA GRAMATICAL */}
+              {/* Fórmula Gramatical */}
               {card.grammarFormula ? (
                 <View style={styles.grammarFormulaContainer}>
                   <Text style={styles.formulaLabel}>📐 Estructura / Regla:</Text>
@@ -478,7 +597,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                 </View>
               ) : null}
 
-              {/* 💡 TRUCO MNEMOTÉCNICO */}
+              {/* Truco Mnemotécnico */}
               {card.mnemonicHint ? (
                 <View style={styles.mnemonicContainer}>
                   <Text style={styles.mnemonicLabel}>💡 Nemotécnica:</Text>
@@ -486,7 +605,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                 </View>
               ) : null}
 
-              {card.contextSentence ? (
+              {showContext ? (
                 <View style={styles.contextContainer}>
                   <View style={styles.contextHeader}>
                     <Text style={styles.contextLabel}>Oración en contexto:</Text>
@@ -585,6 +704,70 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '100%',
   },
+  modeBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: CARD_WIDTH,
+    marginBottom: 12,
+    gap: 8,
+  },
+  modeSegmentedTrack: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: '#F1EDEC',
+    borderRadius: 14,
+    padding: 3,
+    gap: 2,
+  },
+  modeSegmentPill: {
+    flex: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeSegmentPillActive: {
+    backgroundColor: '#FFFFFF',
+    ...SHADOWS.card,
+  },
+  modeSegmentText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#5E5E5E',
+  },
+  modeSegmentTextActive: {
+    color: '#1C1B1B',
+    fontWeight: '900',
+  },
+  minimalTogglePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#FFFFFF',
+  },
+  minimalToggleActive: {
+    backgroundColor: '#1C1B1B',
+    borderColor: '#1C1B1B',
+  },
+  minimalToggleDisabled: {
+    backgroundColor: '#F3F4F6',
+    borderColor: '#E5E7EB',
+  },
+  minimalToggleText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#1C1B1B',
+  },
+  minimalToggleTextActive: {
+    color: '#FFFFFF',
+  },
+  minimalToggleTextDisabled: {
+    color: '#9CA3AF',
+  },
   cardWrapper: {
     width: CARD_WIDTH,
     height: CARD_HEIGHT,
@@ -599,9 +782,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: SPACING.md,
-    borderRadius: 0, // 0px
+    padding: 18,
+    borderRadius: 22,
     justifyContent: 'space-between',
+    ...SHADOWS.card,
+  },
+  cardPhraseAccent: {
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.accent,
   },
   cardFront: {
     backgroundColor: COLORS.background,
@@ -616,7 +804,8 @@ const styles = StyleSheet.create({
   },
   soundButton: {
     padding: 8,
-    backgroundColor: COLORS.surfaceContainer,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceContainerLow,
     borderWidth: 1,
     borderColor: COLORS.border,
     justifyContent: 'center',
@@ -634,13 +823,64 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'space-between',
   },
+  minimalStage: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+  },
+  minimalEyebrow: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 1,
+    color: '#765A00',
+    backgroundColor: '#FFF8E1',
+    borderWidth: 1,
+    borderColor: '#FFE082',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    marginBottom: 16,
+  },
+  minimalMainText: {
+    fontSize: 30,
+    fontWeight: '900',
+    color: COLORS.onSurface,
+    textAlign: 'center',
+    lineHeight: 36,
+  },
+  minimalMainTextPhrase: {
+    fontSize: 22,
+    lineHeight: 30,
+  },
   imageContainer: {
     flex: 1,
-    marginVertical: SPACING.md,
+    marginVertical: SPACING.sm + 4,
     backgroundColor: COLORS.surfaceContainer,
     borderWidth: 1,
     borderColor: COLORS.border,
+    borderRadius: 16,
     overflow: 'hidden',
+  },
+  frontWordPill: {
+    backgroundColor: '#FFFDF5',
+    borderWidth: 1,
+    borderColor: '#FFE082',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginBottom: 10,
+    alignItems: 'center',
+  },
+  frontWordPillText: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#1C1B1B',
+    textAlign: 'center',
+  },
+  frontWordPillTextPhrase: {
+    fontSize: 15,
+    lineHeight: 20,
   },
   cardImage: {
     width: '100%',
@@ -783,12 +1023,79 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.accent,
     marginVertical: SPACING.md,
   },
+  langPillDark: {
+    backgroundColor: '#1C1B1B',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 4,
+  },
+  langPillDarkText: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    letterSpacing: 0.6,
+  },
+  langPillGold: {
+    backgroundColor: '#FFF8E1',
+    borderWidth: 1,
+    borderColor: '#FFE082',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 4,
+  },
+  langPillGoldText: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    color: '#765A00',
+    letterSpacing: 0.6,
+  },
   nativeTranslation: {
     fontSize: 20,
     fontWeight: '700',
     color: COLORS.onSurface,
     textAlign: 'center',
     marginBottom: 6,
+  },
+  nativeTranslationBilingual: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: '#765A00',
+  },
+  verbFormsGrid: {
+    flexDirection: 'row',
+    gap: 6,
+    width: '100%',
+    marginTop: 8,
+    marginBottom: 6,
+  },
+  verbFormCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+  },
+  verbFormTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 2,
+  },
+  verbFormLabel: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#747878',
+    textTransform: 'uppercase',
+  },
+  verbFormValue: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#1C1B1B',
   },
   otherMeaningsContainer: {
     alignItems: 'center',
@@ -827,6 +1134,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     borderWidth: 1,
     borderColor: COLORS.border,
+    borderRadius: 12,
     padding: SPACING.md,
     marginTop: SPACING.sm,
   },
@@ -920,11 +1228,11 @@ const styles = StyleSheet.create({
   },
   ratingBtn: {
     flex: 1,
-    minHeight: 48,
-    paddingVertical: 6,
+    minHeight: 50,
+    paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 0,
+    borderRadius: 14,
   },
   ratingTitle: {
     color: '#FFFFFF',
@@ -932,7 +1240,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   ratingSub: {
-    color: 'rgba(255, 255, 255, 0.8)',
+    color: 'rgba(255, 255, 255, 0.85)',
     fontSize: 11,
     marginTop: 2,
   },
@@ -943,10 +1251,11 @@ const styles = StyleSheet.create({
     gap: 8,
     width: CARD_WIDTH,
     marginTop: SPACING.md,
-    minHeight: 48,
-    paddingVertical: 12,
+    minHeight: 50,
+    paddingVertical: 13,
     backgroundColor: COLORS.accent,
-    borderRadius: 0,
+    borderRadius: 14,
+    ...SHADOWS.glow,
   },
   flipActionText: {
     fontSize: 14,

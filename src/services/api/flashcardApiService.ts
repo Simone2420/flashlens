@@ -150,10 +150,15 @@ class FlashcardApiService {
   }
 
   /**
-   * Califica una tarjeta con el algoritmo SuperMemo-2 (AGAIN, HARD, GOOD, EASY)
+   * Califica una tarjeta con el algoritmo SuperMemo-2 (AGAIN, HARD, GOOD, EASY).
+   * Con `source = 'AUDIO_LAB'` el backend aplica un peso reducido (50%) en intervalo/ease.
    */
-  public async rateCard(cardId: string, rating: ReviewRating): Promise<Flashcard> {
-    const res = await apiClient.post(`/reviews/${cardId}/rate`, { rating });
+  public async rateCard(
+    cardId: string,
+    rating: ReviewRating,
+    source: 'MAZO_3D' | 'AUDIO_LAB' = 'MAZO_3D'
+  ): Promise<Flashcard> {
+    const res = await apiClient.post(`/reviews/${cardId}/rate`, { rating, source });
     return transformFlashcardFromBackend(res);
   }
 
@@ -232,6 +237,7 @@ class FlashcardApiService {
     subCategories?: string[];
     customDeckId?: string;
     onlyDue?: boolean;
+    excludeIds?: string[];
   } = {}): Promise<PaginatedDueResponse & { cards: Flashcard[] }> {
     const qs = new URLSearchParams();
     if (params.limit !== undefined) qs.append('limit', String(params.limit));
@@ -243,6 +249,9 @@ class FlashcardApiService {
     }
     if (params.customDeckId) qs.append('custom_deck_id', params.customDeckId);
     if (params.onlyDue !== undefined) qs.append('only_due', String(params.onlyDue));
+    if (params.excludeIds && params.excludeIds.length > 0) {
+      qs.append('exclude_ids', params.excludeIds.join(','));
+    }
 
     const res = await apiClient.get<PaginatedDueResponse>(`/reviews/due${qs.toString() ? `?${qs.toString()}` : ''}`);
     return {

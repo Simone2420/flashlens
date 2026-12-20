@@ -21,6 +21,7 @@ import {
   Flame,
   Zap,
   RotateCcw,
+  Briefcase,
 } from 'lucide-react-native';
 import { COLORS, SPACING, SHADOWS, BORDER_RADIUS } from '../../src/constants/theme';
 import { Header } from '../../src/components/common/Header';
@@ -29,6 +30,7 @@ import { RoadmapNodeItem } from '../../src/components/roadmap/RoadmapNodeItem';
 import { CareerProfilingModal } from '../../src/components/onboarding/CareerProfilingModal';
 import { useRoadmapStore } from '../../src/store/useRoadmapStore';
 import { useUserStore } from '../../src/store/useUserStore';
+import { useFlashcardStore } from '../../src/store/useFlashcardStore';
 import { RoadmapNode } from '../../src/types';
 import { formatPace } from '../../src/constants/labels';
 
@@ -177,19 +179,29 @@ export default function RoadmapScreen() {
         <TouchableOpacity
           activeOpacity={0.88}
           onPress={() => setShowCareerModal(true)}
-          style={[styles.diagBanner, { backgroundColor: '#E6F4EA', borderColor: '#000', borderWidth: 2 }]}
+          style={[
+            styles.diagBanner,
+            { backgroundColor: '#F0FDF4', borderColor: '#86EFAC', borderWidth: 1.5 },
+          ]}
         >
-          <View style={[styles.diagBannerIcon, { backgroundColor: '#FFF', borderColor: '#000' }]}>
-            <Text style={{ fontSize: 18 }}>🎯</Text>
+          <View
+            style={[
+              styles.diagBannerIcon,
+              { backgroundColor: '#DCFCE7', borderColor: '#86EFAC', borderWidth: 1 },
+            ]}
+          >
+            <Briefcase size={20} color="#166534" />
           </View>
           <View style={styles.diagBannerText}>
-            <Text style={styles.diagBannerTitle}>Contexto de Carrera & Ritmo (v1.2)</Text>
-            <Text style={styles.diagBannerSubtitle}>
+            <Text style={[styles.diagBannerTitle, { color: '#166534' }]}>
+              Contexto de Carrera & Ritmo
+            </Text>
+            <Text style={[styles.diagBannerSubtitle, { color: '#15803D' }]}>
               Área: <Text style={styles.boldPill}>{profile.careerTrack || 'GENERAL'}</Text> • Etapa:{' '}
               <Text style={styles.boldPill}>{profile.stage || 'Sin definir'}</Text>
             </Text>
           </View>
-          <ChevronRight size={18} color="#000" />
+          <ChevronRight size={18} color="#166534" />
         </TouchableOpacity>
 
         <CareerProfilingModal
@@ -201,7 +213,10 @@ export default function RoadmapScreen() {
           onClose={() => setShowCareerModal(false)}
           onSave={async (payload) => {
             await useUserStore.getState().updatePreferences(payload);
-            await useRoadmapStore.getState().fetchTreeFromApi();
+            await Promise.allSettled([
+              useRoadmapStore.getState().fetchTreeFromApi(),
+              useFlashcardStore.getState().fetchCardsFromApi(),
+            ]);
           }}
         />
 
@@ -409,9 +424,41 @@ export default function RoadmapScreen() {
               PREÁMBULO DE CARRERA A1 -> A2 (P1-P2)
              ======================================================== */}
           {nodes.some((n) => n.nodeType === 'CAREER_PREAMBLE' || n.id.startsWith('preamble_') || n.id.startsWith('a2_preamble_')) ? (
-            <View style={{ width: '100%', backgroundColor: '#E6F4EA', borderWidth: 2, borderColor: '#047857', borderRadius: 16, padding: 12, marginBottom: 16, alignItems: 'center' }}>
-              <Text style={{ fontSize: 10, fontWeight: '900', color: '#065F46', marginBottom: 8 }}>
-                PUENTE A1 → A2 • PREÁMBULO DE CARRERA ({profile.careerTrack || 'GENERAL'})
+            <View
+              style={{
+                width: '100%',
+                backgroundColor: '#F0FDF4',
+                borderWidth: 1.5,
+                borderColor: '#86EFAC',
+                borderRadius: 20,
+                padding: 14,
+                marginBottom: 16,
+                alignItems: 'center',
+              }}
+            >
+              <View
+                style={{
+                  backgroundColor: '#166534',
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  borderRadius: 999,
+                  marginBottom: 6,
+                }}
+              >
+                <Text style={{ fontSize: 10, fontWeight: '800', color: '#FFFFFF', letterSpacing: 0.5 }}>
+                  PUENTE A1 → A2 • {profile.careerTrack || 'GENERAL'}
+                </Text>
+              </View>
+              <Text
+                style={{
+                  fontSize: 11,
+                  color: '#166534',
+                  textAlign: 'center',
+                  marginBottom: 10,
+                  fontWeight: '600',
+                }}
+              >
+                Preámbulo de carrera y Sublección 6 especialista en los nodos A2 11, 16 y 17
               </Text>
               <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
                 {nodes
@@ -423,14 +470,43 @@ export default function RoadmapScreen() {
             </View>
           ) : (
             <TouchableOpacity
+              activeOpacity={0.88}
               onPress={() => setShowCareerModal(true)}
-              style={{ width: '100%', backgroundColor: '#FFFDF7', borderWidth: 2, borderStyle: 'dashed', borderColor: '#047857', borderRadius: 16, padding: 12, marginBottom: 16, alignItems: 'center' }}
+              style={{
+                width: '100%',
+                backgroundColor: '#F0FDF4',
+                borderWidth: 1.5,
+                borderStyle: 'dashed',
+                borderColor: '#86EFAC',
+                borderRadius: 20,
+                padding: 14,
+                marginBottom: 16,
+                alignItems: 'center',
+              }}
             >
-              <Text style={{ fontSize: 11, fontWeight: '900', color: '#065F46', textAlign: 'center' }}>
-                🎯 Activa tu Preámbulo de Carrera (P1–P2) y Lecciones A2 Especialistas
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#166534', textAlign: 'center' }}>
+                Activa tu Preámbulo de Carrera (P1–P2)
               </Text>
-              <View style={{ marginTop: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: '#FFD400', borderWidth: 2, borderColor: '#000', borderRadius: 10 }}>
-                <Text style={{ fontSize: 11, fontWeight: '900', color: '#000' }}>
+              <Text
+                style={{
+                  fontSize: 11,
+                  color: '#15803D',
+                  textAlign: 'center',
+                  marginTop: 2,
+                }}
+              >
+                Incluye Sublección 6 especialista en los nodos A2 11, 16 y 17
+              </Text>
+              <View
+                style={{
+                  marginTop: 10,
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  backgroundColor: '#E8B400',
+                  borderRadius: 12,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#1C1B1B' }}>
                   Elegir carrera (Salud, Tech, Negocios, Ambiental)
                 </Text>
               </View>

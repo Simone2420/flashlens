@@ -16,13 +16,20 @@ import {
   TrendingUp,
   RotateCcw,
   Check,
+  Briefcase,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { COLORS, SPACING, SHADOWS } from '../../src/constants/theme';
 import { useUserStore } from '../../src/store/useUserStore';
 import { useRoadmapStore } from '../../src/store/useRoadmapStore';
-import { CEFRLevel, LearningPace } from '../../src/types';
+import { useFlashcardStore } from '../../src/store/useFlashcardStore';
+import {
+  CAREER_GOALS,
+  CAREER_STAGES,
+  CAREER_TRACKS,
+} from '../../src/components/onboarding/CareerProfilingModal';
+import { CareerTrack, CEFRLevel, LearningPace } from '../../src/types';
 
 export default function DiagnosticResultScreen() {
   const router = useRouter();
@@ -47,8 +54,8 @@ export default function DiagnosticResultScreen() {
     weak?: string;
   }>();
 
-  const { setDiagnosedLevel, setLearningPace } = useUserStore();
-  const { recalculatePaceTransition, applyDiagnosticLevel } = useRoadmapStore();
+  const { profile, setDiagnosedLevel, setLearningPace, updatePreferences } = useUserStore();
+  const { recalculatePaceTransition, applyDiagnosticLevel, fetchTreeFromApi } = useRoadmapStore();
 
   const total = Number(params.total) || 18;
   const correct = Number(params.correct) || 0;
@@ -60,14 +67,46 @@ export default function DiagnosticResultScreen() {
   const weakAreas = params.weak ? params.weak.split(',').filter(Boolean) : [];
 
   const [selectedPace, setSelectedPace] = useState<LearningPace>(defaultPace);
+  const [selectedStage, setSelectedStage] = useState<string>(profile.stage || 'Universitario');
+  const [selectedTrack, setSelectedTrack] = useState<CareerTrack>(profile.careerTrack || 'GENERAL');
+  const [selectedGoal, setSelectedGoal] = useState<string>(profile.goal || 'Trabajo / Prácticas');
+  const [savingProfile, setSavingProfile] = useState(false);
 
-  const handleConfirmAndApply = () => {
+  const handleConfirmAndApply = async () => {
+    if (savingProfile) return;
+    setSavingProfile(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setDiagnosedLevel(level);
     setLearningPace(selectedPace);
     applyDiagnosticLevel(level, unlockedNodes);
     recalculatePaceTransition(selectedPace);
 
+    try {
+      await updatePreferences({
+        stage: selectedStage,
+        career_track: selectedTrack,
+        goal: selectedGoal,
+        learning_pace: selectedPace,
+      });
+    } catch {
+      // Guardar localmente si está offline para no bloquear el paso a la ruta
+      useUserStore.setState((state) => ({
+        profile: {
+          ...state.profile,
+          stage: selectedStage,
+          careerTrack: selectedTrack,
+          goal: selectedGoal,
+          learningPace: selectedPace,
+        },
+      }));
+    }
+
+    await Promise.allSettled([
+      fetchTreeFromApi(),
+      useFlashcardStore.getState().fetchCardsFromApi(),
+    ]);
+
+    setSavingProfile(false);
     router.replace({
       pathname: '/(tabs)/roadmap' as any,
       params: {
@@ -241,6 +280,99 @@ export default function DiagnosticResultScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* Perfil de Carrera y Objetivo (Personalización v1.2) */}
+        <Text style={styles.sectionHeading}>PERSONALIZA TU RUTA (CARRERA Y OBJETIVO)</Text>
+        <View style={styles.careerCard}>
+          <View style={styles.careerHeader}>
+            <View style={styles.careerIconBox}>
+              <Briefcase size={18} color="#166534" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.careerTitle}>Adapta tu Preámbulo A2 y vocabulario</Text>
+              <Text style={styles.careerSubtitle}>
+                Opcional: desbloquea lecciones y tarjetas enfocadas en tu área.
+              </Text>
+            </View>
+          </View>
+
+          <Text style={styles.careerSubLabel}>1. Etapa actual</Text>
+          <View style={styles.careerPillsGrid}>
+            {CAREER_STAGES.map((s) => {
+              const active = selectedStage === s;
+              return (
+                <TouchableOpacity
+                  key={s}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setSelectedStage(s);
+                  }}
+                  style={[styles.careerPill, active && styles.careerPillActive]}
+                >
+                  <Text style={[styles.careerPillText, active && styles.careerPillTextActive]}>
+                    {s}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={styles.careerSubLabel}>2. Área / Carrera de profundización</Text>
+          <View style={{ gap: 8 }}>
+            {CAREER_TRACKS.map((t) => {
+              const active = selectedTrack === t.id;
+              return (
+                <TouchableOpacity
+                  key={t.id}
+                  activeOpacity={0.82}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setSelectedTrack(t.id);
+                  }}
+                  style={[styles.trackRow, active && styles.trackRowActive]}
+                >
+                  <View style={[styles.trackEmojiBox, active && styles.trackEmojiBoxActive]}>
+                    <Text style={{ fontSize: 18 }}>{t.emoji}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.trackTitle, active && styles.trackTitleActive]}>
+                      {t.label}
+                    </Text>
+                    <Text style={styles.trackDesc}>{t.desc}</Text>
+                  </View>
+                  {active && (
+                    <View style={styles.trackCheck}>
+                      <Check size={13} color="#FFFFFF" strokeWidth={3} />
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={styles.careerSubLabel}>3. Objetivo principal</Text>
+          <View style={styles.careerPillsGrid}>
+            {CAREER_GOALS.map((g) => {
+              const active = selectedGoal === g;
+              return (
+                <TouchableOpacity
+                  key={g}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setSelectedGoal(g);
+                  }}
+                  style={[styles.careerPill, active && styles.careerPillActive]}
+                >
+                  <Text style={[styles.careerPillText, active && styles.careerPillTextActive]}>
+                    {g}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
         {/* Banner de Seguridad y Preservación de Progreso */}
         <View style={styles.progressSafetyCard}>
           <View style={styles.progressSafetyIconWrap}>
@@ -257,12 +389,15 @@ export default function DiagnosticResultScreen() {
         {/* Botón Final para Aceptar el Nivel */}
         <TouchableOpacity
           activeOpacity={0.88}
+          disabled={savingProfile}
           onPress={handleConfirmAndApply}
-          style={styles.confirmLevelBtn}
+          style={[styles.confirmLevelBtn, savingProfile && { opacity: 0.7 }]}
         >
           <Sparkles size={20} color="#1C1B1B" />
           <Text style={styles.confirmLevelBtnText}>
-            ACEPTAR NIVEL {level} Y COMENZAR
+            {savingProfile
+              ? 'GUARDANDO TU RUTA...'
+              : `ACEPTAR NIVEL ${level} Y COMENZAR`}
           </Text>
           <ArrowRight size={20} color="#1C1B1B" />
         </TouchableOpacity>
@@ -502,5 +637,120 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     fontWeight: '500',
+  },
+  careerCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    padding: SPACING.md,
+    marginBottom: SPACING.lg,
+    ...SHADOWS.card,
+  },
+  careerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 8,
+  },
+  careerIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: '#DCFCE7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  careerTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#1C1B1B',
+  },
+  careerSubtitle: {
+    fontSize: 11,
+    color: '#5E5E5E',
+    marginTop: 1,
+  },
+  careerSubLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#5E5E5E',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  careerPillsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  careerPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    backgroundColor: '#FDF8F8',
+  },
+  careerPillActive: {
+    backgroundColor: '#FFF8E1',
+    borderColor: '#E8B400',
+    borderWidth: 1.5,
+  },
+  careerPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1C1B1B',
+  },
+  careerPillTextActive: {
+    color: '#765A00',
+    fontWeight: '800',
+  },
+  trackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    backgroundColor: '#FFFFFF',
+  },
+  trackRowActive: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#86EFAC',
+    borderWidth: 1.5,
+  },
+  trackEmojiBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#F7F3F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  trackEmojiBoxActive: {
+    backgroundColor: '#DCFCE7',
+  },
+  trackTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#1C1B1B',
+  },
+  trackTitleActive: {
+    color: '#166534',
+  },
+  trackDesc: {
+    fontSize: 11,
+    color: '#5E5E5E',
+  },
+  trackCheck: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

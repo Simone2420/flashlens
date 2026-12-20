@@ -1,8 +1,9 @@
 import { create } from 'zustand';
-import { DictationResult, Flashcard, DictationDirection } from '../types';
+import { DictationResult, Flashcard, DictationDirection, ReviewRating } from '../types';
 import { DictationAlgorithm } from '../services/dictationAlgorithm';
 import { useUserStore } from './useUserStore';
-import { audioApiService } from '../services/api';
+import { useFlashcardStore } from './useFlashcardStore';
+import { audioApiService, flashcardApiService } from '../services/api';
 
 interface AudioLabState {
   currentCardIndex: number;
@@ -105,6 +106,11 @@ export const useAudioLabStore = create<AudioLabState>((set, get) => ({
     );
 
     // Registro asíncrono en backend para trazabilidad y analítica de errores fonéticos
+    const isPersistedCard =
+      Boolean(currentCard.id) &&
+      !currentCard.id.startsWith('fc-') &&
+      !currentCard.id.startsWith('card-');
+
     audioApiService
       .verifyDictation({
         userInput,
@@ -112,11 +118,44 @@ export const useAudioLabStore = create<AudioLabState>((set, get) => ({
         acceptedTranslations: currentCard.acceptedTranslations,
         mode: dictationMode,
         direction: isNativeInverse ? 'NATIVE_INVERSE' : 'NORMAL',
-        cardId: currentCard.id && !currentCard.id.startsWith('fc-') ? currentCard.id : undefined,
+        cardId: isPersistedCard ? currentCard.id : undefined,
       })
-      .catch(err => {
+      .catch(() => {
         // En modo offline no interrumpe el flujo local
       });
+
+    // Sincronización SM-2 de peso reducido (50%) en backend v1.2
+    if (isPersistedCard) {
+      const sm2Rating: ReviewRating = result.isCorrect
+        ? dictationMode === 'BURST' || comboCount >= 2
+          ? 'EASY'
+          : 'GOOD'
+        : 'AGAIN';
+
+      flashcardApiService
+        .rateCard(currentCard.id, sm2Rating, 'AUDIO_LAB')
+        .then((updated) => {
+          if (updated && updated.id) {
+            useFlashcardStore.setState((state) => ({
+              cards: state.cards.map((c) =>
+                c.id === updated.id
+                  ? {
+                      ...c,
+                      repetitionNumber: updated.repetitionNumber,
+                      easeFactor: updated.easeFactor,
+                      intervalDays: updated.intervalDays,
+                      nextReviewAt: updated.nextReviewAt,
+                      lastRating: updated.lastRating ?? sm2Rating,
+                    }
+                  : c
+              ),
+            }));
+          }
+        })
+        .catch(() => {
+          // Offline fallback silencioso
+        });
+    }
 
     if (result.isCorrect) {
       const newCombo = comboCount + 1;

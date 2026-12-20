@@ -33,6 +33,7 @@ import {
   Calendar,
   Plus,
   Sun,
+  Briefcase,
   Moon,
   Monitor,
   Brain,
@@ -434,29 +435,49 @@ export default function ProfileScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
+            activeOpacity={0.85}
             onPress={() => setShowCareerModal(true)}
             style={{
-              marginTop: 10,
-              padding: 12,
-              borderRadius: 14,
-              borderWidth: 2,
-              borderColor: '#000',
-              backgroundColor: '#E6F4EA',
+              marginTop: 12,
+              padding: 14,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: '#86EFAC',
+              backgroundColor: '#F0FDF4',
               flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'space-between',
+              gap: 12,
             }}
           >
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 11,
+                backgroundColor: '#DCFCE7',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Briefcase size={18} color="#166534" />
+            </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 12, fontWeight: '900', color: '#000' }}>
-                🎯 Contexto de Carrera & Ritmo (v1.2)
+              <Text style={{ fontSize: 13, fontWeight: '800', color: '#166534' }}>
+                Contexto de Carrera & Ritmo
               </Text>
-              <Text style={{ fontSize: 11, color: '#333', marginTop: 2 }}>
+              <Text style={{ fontSize: 11, color: '#15803D', marginTop: 2 }}>
                 Área: {profile.careerTrack || 'GENERAL'} • Etapa: {profile.stage || 'Sin definir'}
               </Text>
             </View>
-            <View style={{ paddingHorizontal: 10, paddingVertical: 5, backgroundColor: '#FFD400', borderWidth: 1, borderColor: '#000', borderRadius: 8 }}>
-              <Text style={{ fontSize: 11, fontWeight: '900', color: '#000' }}>Editar</Text>
+            <View
+              style={{
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                backgroundColor: '#E8B400',
+                borderRadius: 10,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#1C1B1B' }}>Editar</Text>
             </View>
           </TouchableOpacity>
 
@@ -469,6 +490,10 @@ export default function ProfileScreen() {
             onClose={() => setShowCareerModal(false)}
             onSave={async (payload) => {
               await useUserStore.getState().updatePreferences(payload);
+              await Promise.allSettled([
+                useRoadmapStore.getState().fetchTreeFromApi(),
+                useFlashcardStore.getState().fetchCardsFromApi(),
+              ]);
             }}
           />
         </View>

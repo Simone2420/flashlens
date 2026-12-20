@@ -40,6 +40,8 @@ import {
   Lightbulb,
   SlidersHorizontal,
   Compass,
+  FolderKanban,
+  BookOpen,
 } from 'lucide-react-native';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
@@ -49,7 +51,8 @@ import { Header } from '../../src/components/common/Header';
 import { useFlashcardStore } from '../../src/store/useFlashcardStore';
 import { useUserStore } from '../../src/store/useUserStore';
 import { useRoadmapStore } from '../../src/store/useRoadmapStore';
-import { ConceptCategory, Flashcard, DailyPill } from '../../src/types';
+import { ConceptCategory, Flashcard, DailyPill, HubSummaryResponse } from '../../src/types';
+import { flashcardApiService } from '../../src/services/api/flashcardApiService';
 import { AbstractCardModal } from '../../src/components/flashcards/AbstractCardModal';
 import { MicroFeedbackModal } from '../../src/components/feedback/MicroFeedbackModal';
 import { MockLoginModal } from '../../src/components/auth/MockLoginModal';
@@ -141,6 +144,9 @@ export default function HomeScreen() {
   const [isReviewModalVisible, setIsReviewModalVisible] = useState(false);
   const [isPillModalVisible, setIsPillModalVisible] = useState(false);
   const [isFiltersModalVisible, setIsFiltersModalVisible] = useState(false);
+  const [showCategorizedExplorer, setShowCategorizedExplorer] = useState(false);
+  const [hubSummary, setHubSummary] = useState<HubSummaryResponse | null>(null);
+  const [loadingQuickSession, setLoadingQuickSession] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [todayPill, setTodayPill] = useState<DailyPill | null>(null);
   const pillDateRef = useRef<string>('');
@@ -155,8 +161,18 @@ export default function HomeScreen() {
     }
   }, []);
 
+  const loadHubSummary = useCallback(async () => {
+    try {
+      const h = await flashcardApiService.getHubSummary();
+      setHubSummary(h);
+    } catch {
+      // Fallback local si no hay conexión
+    }
+  }, []);
+
   useEffect(() => {
     loadDailyPill();
+    loadHubSummary();
     useFlashcardStore.getState().fetchCardsFromApi().catch(() => {});
     useUserStore.getState().syncWithBackend().catch(() => {});
 
@@ -164,6 +180,7 @@ export default function HomeScreen() {
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         loadDailyPill();
+        loadHubSummary();
         useFlashcardStore.getState().fetchCardsFromApi().catch(() => {});
         useUserStore.getState().syncWithBackend().catch(() => {});
       }
@@ -172,7 +189,7 @@ export default function HomeScreen() {
     return () => {
       appStateSub.remove();
     };
-  }, [loadDailyPill]);
+  }, [loadDailyPill, loadHubSummary]);
 
   const applyPendingModalRoute = useCallback((route: string) => {
     if (route === 'PILL_MODAL') {
@@ -207,6 +224,7 @@ export default function HomeScreen() {
         useFlashcardStore.getState().fetchCardsFromApi(),
         useRoadmapStore.getState().fetchTreeFromApi(),
         loadDailyPill(),
+        loadHubSummary(),
       ]);
     } finally {
       setRefreshing(false);
@@ -221,7 +239,8 @@ export default function HomeScreen() {
       }
       useFlashcardStore.getState().fetchCardsFromApi().catch(() => {});
       useUserStore.getState().syncWithBackend().catch(() => {});
-    }, [applyPendingModalRoute])
+      loadHubSummary();
+    }, [applyPendingModalRoute, loadHubSummary])
   );
 
   const isIpaUnlocked = useRoadmapStore(state => state.isNodeCompleted('a1_node_9'));
@@ -230,6 +249,57 @@ export default function HomeScreen() {
     [roadmapNodes]
   );
   const dueCount = useMemo(() => getDueCards().length, [cards, getDueCards]);
+  const wordsCount = useMemo(
+    () => (cards || []).filter(c => c.cardType !== 'PHRASE').length,
+    [cards]
+  );
+  const phrasesCount = useMemo(
+    () => (cards || []).filter(c => c.cardType === 'PHRASE').length,
+    [cards]
+  );
+  const effectiveDue = hubSummary?.total_due ?? dueCount;
+  const batchLimit = hubSummary?.batch_limit ?? (profile.learningPace === 'SLOW' ? 10 : profile.learningPace === 'FAST' ? 20 : 15);
+  const sessionCount = effectiveDue > 0 ? Math.min(effectiveDue, batchLimit) : Math.min(cards.length, batchLimit);
+
+  const handleStartQuickSession = useCallback(async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setLoadingQuickSession(true);
+    try {
+      const res = await flashcardApiService.getPaginatedDue({ onlyDue: effectiveDue > 0 });
+      const batch = res.cards;
+      const totalDue = res.total_due ?? effectiveDue;
+      const remaining = Math.max(0, totalDue - batch.length);
+      if (batch.length > 0) {
+        router.push({
+          pathname: '/srs/review',
+          params: {
+            mode: effectiveDue > 0 ? 'DUE' : 'ALL',
+            ids: batch.map(c => c.id).join(','),
+            title: 'Sesión Rápida SM-2',
+            remaining: String(remaining),
+          },
+        } as any);
+        return;
+      }
+    } catch {
+      // Fallback local paginado
+    } finally {
+      setLoadingQuickSession(false);
+    }
+
+    const fallbackList = effectiveDue > 0 ? getDueCards() : cards;
+    const batch = fallbackList.slice(0, batchLimit);
+    const remaining = Math.max(0, fallbackList.length - batch.length);
+    router.push({
+      pathname: '/srs/review',
+      params: {
+        mode: effectiveDue > 0 ? 'DUE' : 'ALL',
+        ids: batch.map(c => c.id).join(','),
+        title: 'Sesión Rápida SM-2',
+        remaining: String(remaining),
+      },
+    } as any);
+  }, [effectiveDue, batchLimit, cards, getDueCards, router]);
 
   const filteredCards = useMemo(() => {
     return (cards || []).filter(card => {
@@ -238,8 +308,10 @@ export default function HomeScreen() {
         return false;
       }
 
-      // Filtro por tipo de tarjeta (Vocabulario vs Abstracto)
-      if (activeCardTypeFilter !== 'ALL' && card.cardType !== activeCardTypeFilter) {
+      // Filtro por tipo de tarjeta (Palabras = VOCABULARY + ABSTRACT, Frases = PHRASE)
+      if (activeCardTypeFilter === 'WORDS') {
+        if (card.cardType === 'PHRASE') return false;
+      } else if (activeCardTypeFilter !== 'ALL' && card.cardType !== activeCardTypeFilter) {
         return false;
       }
 
@@ -284,16 +356,6 @@ export default function HomeScreen() {
         }
       >
         {/* Barra Superior con Feedback y Estado */}
-      <MazoHubAndHierarchy
-        allCards={cards}
-        onStartStudyCards={(studyCards) =>
-          router.push({
-            pathname: '/srs/review',
-            params: { mode: 'DUE', ids: studyCards.map((c) => c.id).join(',') },
-          } as any)
-        }
-        onShowAllCards={() => router.push('/srs/review?mode=ALL' as any)}
-      />
       <View style={styles.topBar}>
         <TouchableOpacity
           activeOpacity={0.8}
@@ -321,51 +383,113 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Hero de Acción Diaria (1 Toque) */}
+      {/* Hero Unificado de Sesión Rápida (SM-2 Paginado + Explorador por Temas) */}
       <View style={styles.dailyHeroCard}>
-        <View style={styles.dailyHeroTop}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.dailyHeroEyebrow}>TU META DE HOY</Text>
-            <Text style={styles.dailyHeroTitle}>
-              {dueCount > 0
-                ? `Tienes ${dueCount} ${dueCount === 1 ? 'tarjeta' : 'tarjetas'} por repasar`
-                : '¡Vas al día con tu repaso!'}
-            </Text>
-            <Text style={styles.dailyHeroSub}>
-              {dueCount > 0
-                ? 'Sesión rápida de memoria (2–3 min)'
-                : `Tienes ${cards.length} tarjetas guardadas`}
+        <View style={styles.dailyHeroEyebrowRow}>
+          <Text style={styles.dailyHeroEyebrow}>SESIÓN RÁPIDA • SM-2</Text>
+          <View style={styles.dailyHeroPacePill}>
+            <Text style={styles.dailyHeroPacePillText}>
+              Lote {batchLimit} · {formatPace(profile.learningPace)}
             </Text>
           </View>
         </View>
 
+        <View style={styles.dailyHeroTop}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.dailyHeroTitle}>
+              {effectiveDue > 0
+                ? `Tienes ${effectiveDue} ${effectiveDue === 1 ? 'tarjeta' : 'tarjetas'} para hoy`
+                : '¡Vas al día con tu repaso!'}
+            </Text>
+            <Text style={styles.dailyHeroSub}>
+              {effectiveDue > batchLimit
+                ? `Bloque óptimo de ${batchLimit} tarjetas · +${effectiveDue - batchLimit} en reserva`
+                : effectiveDue > 0
+                ? 'Sesión rápida de memoria (2–3 min)'
+                : `${cards.length} tarjetas guardadas en tu biblioteca`}
+            </Text>
+          </View>
+        </View>
+
+        {hubSummary?.avalanche_active && (
+          <View style={styles.avalancheBanner}>
+            <AlertTriangle size={14} color="#B45309" />
+            <Text style={styles.avalancheBannerText}>
+              Modo Anti-Avalancha (&gt;50 pendientes): priorizamos tus vencidas antes de inyectar nuevas.
+            </Text>
+          </View>
+        )}
+
+        <TouchableOpacity
+          activeOpacity={0.88}
+          disabled={loadingQuickSession || cards.length === 0}
+          onPress={handleStartQuickSession}
+          style={[styles.dailyHeroPrimaryBtn, { width: '100%', marginBottom: 10 }]}
+        >
+          <Play size={15} color="#1C1B1B" fill="#1C1B1B" />
+          <Text style={styles.dailyHeroPrimaryBtnText}>
+            {loadingQuickSession
+              ? 'PREPARANDO LOTE...'
+              : `EMPEZAR SESIÓN RÁPIDA (${sessionCount})`}
+          </Text>
+        </TouchableOpacity>
+
         <View style={styles.dailyHeroActions}>
           <TouchableOpacity
-            activeOpacity={0.88}
+            activeOpacity={0.85}
             onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              router.push({
-                pathname: '/srs/review',
-                params: { mode: dueCount > 0 ? 'DUE' : 'ALL' },
-              } as any);
+              Haptics.selectionAsync();
+              setShowCategorizedExplorer(prev => !prev);
             }}
-            style={styles.dailyHeroPrimaryBtn}
+            style={[
+              styles.dailyHeroSecondaryBtn,
+              { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+              showCategorizedExplorer && styles.dailyHeroSecondaryBtnActive,
+            ]}
           >
-            <Play size={14} color="#1C1B1B" fill="#1C1B1B" />
-            <Text style={styles.dailyHeroPrimaryBtnText}>
-              EMPEZAR REPASO ({dueCount > 0 ? dueCount : cards.length})
+            <FolderKanban size={14} color={showCategorizedExplorer ? '#765A00' : '#1C1B1B'} />
+            <Text
+              style={[
+                styles.dailyHeroSecondaryBtnText,
+                showCategorizedExplorer && { color: '#765A00', fontWeight: '900' },
+              ]}
+            >
+              Por temas y mazos
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            activeOpacity={0.8}
+            activeOpacity={0.85}
             onPress={() => setIsReviewModalVisible(true)}
-            style={styles.dailyHeroSecondaryBtn}
+            style={[
+              styles.dailyHeroSecondaryBtn,
+              { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+            ]}
           >
+            <SlidersHorizontal size={14} color="#1C1B1B" />
             <Text style={styles.dailyHeroSecondaryBtnText}>Otros modos</Text>
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Explorador Categorizado v1.2 Integrado (Expandible sin saturar) */}
+      {showCategorizedExplorer && (
+        <MazoHubAndHierarchy
+          allCards={cards}
+          onHubSummaryLoaded={setHubSummary}
+          onStartStudyCards={(studyCards, label, remainingDue) =>
+            router.push({
+              pathname: '/srs/review',
+              params: {
+                mode: 'CUSTOM',
+                ids: studyCards.map((c) => c.id).join(','),
+                title: label,
+                ...(remainingDue !== undefined ? { remaining: String(remainingDue) } : {}),
+              },
+            } as any)
+          }
+        />
+      )}
 
       {/* Siguiente Lección Recomendada (3 min) */}
       {nextActiveNode && (
@@ -496,7 +620,7 @@ export default function HomeScreen() {
         );
       })()}
 
-      {/* Selector de Mazo Dual (Tabs) */}
+      {/* Selector de Biblioteca v1.2: Todas | Palabras | Frases */}
       <View style={styles.deckTabsRow}>
         <TouchableOpacity
           accessibilityRole="tab"
@@ -516,33 +640,33 @@ export default function HomeScreen() {
 
         <TouchableOpacity
           accessibilityRole="tab"
-          accessibilityState={{ selected: activeCardTypeFilter === 'VOCABULARY' }}
-          accessibilityLabel="Filtrar tarjetas de objetos y vocabulario"
+          accessibilityState={{ selected: activeCardTypeFilter === 'WORDS' }}
+          accessibilityLabel={`Filtrar palabras, total ${wordsCount}`}
           onPress={() => {
             Haptics.selectionAsync();
-            setCardTypeFilter('VOCABULARY');
+            setCardTypeFilter('WORDS');
           }}
-          style={[styles.deckTab, activeCardTypeFilter === 'VOCABULARY' && styles.activeDeckTab]}
+          style={[styles.deckTab, activeCardTypeFilter === 'WORDS' && styles.activeDeckTab]}
         >
-          <Camera size={13} color={activeCardTypeFilter === 'VOCABULARY' ? '#1C1B1B' : '#5E5E5E'} />
-          <Text style={[styles.deckTabText, activeCardTypeFilter === 'VOCABULARY' && styles.activeDeckTabText]}>
-            Objetos
+          <BookOpen size={13} color={activeCardTypeFilter === 'WORDS' ? '#1C1B1B' : '#5E5E5E'} />
+          <Text style={[styles.deckTabText, activeCardTypeFilter === 'WORDS' && styles.activeDeckTabText]}>
+            Palabras ({wordsCount})
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           accessibilityRole="tab"
-          accessibilityState={{ selected: activeCardTypeFilter === 'ABSTRACT' }}
-          accessibilityLabel="Filtrar tarjetas abstractas"
+          accessibilityState={{ selected: activeCardTypeFilter === 'PHRASE' }}
+          accessibilityLabel={`Filtrar frases útiles, total ${phrasesCount}`}
           onPress={() => {
             Haptics.selectionAsync();
-            setCardTypeFilter('ABSTRACT');
+            setCardTypeFilter('PHRASE');
           }}
-          style={[styles.deckTab, activeCardTypeFilter === 'ABSTRACT' && styles.activeDeckTab]}
+          style={[styles.deckTab, activeCardTypeFilter === 'PHRASE' && styles.activeDeckTab]}
         >
-          <Sparkles size={13} color={activeCardTypeFilter === 'ABSTRACT' ? '#1C1B1B' : '#5E5E5E'} />
-          <Text style={[styles.deckTabText, activeCardTypeFilter === 'ABSTRACT' && styles.activeDeckTabText]}>
-            {cards.filter(c => c.cardType === 'ABSTRACT').length} Abstractas
+          <MessageCircle size={13} color={activeCardTypeFilter === 'PHRASE' ? '#1C1B1B' : '#5E5E5E'} />
+          <Text style={[styles.deckTabText, activeCardTypeFilter === 'PHRASE' && styles.activeDeckTabText]}>
+            Frases ({phrasesCount})
           </Text>
         </TouchableOpacity>
       </View>
@@ -640,13 +764,18 @@ export default function HomeScreen() {
           MI MAZO DE ESTUDIO ({filteredCards.length})
         </Text>
         <TouchableOpacity
-          onPress={() => setIsReviewModalVisible(true)}
-          style={styles.reviewNowBtn}
+          onPress={() => {
+            Haptics.selectionAsync();
+            setShowCategorizedExplorer(prev => !prev);
+          }}
+          style={[styles.reviewNowBtn, showCategorizedExplorer && { backgroundColor: '#E8B400' }]}
           accessibilityRole="button"
-          accessibilityLabel="Elegir modo de repaso"
+          accessibilityLabel="Alternar explorador por temas"
         >
-          <Play size={12} color="#FFFFFF" fill="#FFFFFF" />
-          <Text style={styles.reviewNowBtnText}>Modos</Text>
+          <FolderKanban size={12} color={showCategorizedExplorer ? '#1C1B1B' : '#FFFFFF'} />
+          <Text style={[styles.reviewNowBtnText, showCategorizedExplorer && { color: '#1C1B1B' }]}>
+            {showCategorizedExplorer ? 'Ocultar temas' : 'Por temas'}
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -659,78 +788,135 @@ export default function HomeScreen() {
           </Text>
         </View>
       ) : (
-        filteredCards.map(card => (
-          <View key={card.id} style={styles.cardItem}>
-            <View style={styles.cardMainRow}>
-              {/* Imagen o Ícono de Categoría */}
-              <CardThumbnail card={card} />
+        filteredCards.map(card => {
+          const isPhrase = card.cardType === 'PHRASE';
+          const displayPhonetic = !isIpaUnlocked && card.facilitatedPhonetics
+            ? card.facilitatedPhonetics
+            : (card.phoneticScript || card.facilitatedPhonetics || '');
+          const showContext =
+            Boolean(card.contextSentence) &&
+            card.contextSentence.trim().toLowerCase() !== card.targetWord.trim().toLowerCase();
+          const hasVerbForms = Boolean(
+            card.verbForms?.base || card.verbForms?.past || card.verbForms?.participle
+          );
 
-              {/* Contenido de la Tarjeta */}
-              <View style={styles.cardBody}>
-                <View style={styles.cardBadgeRow}>
-                  <Text style={styles.cardCategoryBadge}>
-                    {formatCardCategory(card.conceptCategory, card.partOfSpeech)}
-                  </Text>
+          return (
+            <TouchableOpacity
+              key={card.id}
+              activeOpacity={0.88}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push({
+                  pathname: '/srs/review',
+                  params: {
+                    mode: 'CUSTOM',
+                    ids: card.id,
+                    title: isPhrase ? 'Frase útil' : card.targetWord,
+                  },
+                } as any);
+              }}
+              style={[styles.cardItem, isPhrase && styles.cardItemPhrase]}
+            >
+              <View style={styles.cardMainRow}>
+                {/* Imagen o Ícono de Categoría */}
+                <CardThumbnail card={card} />
+
+                {/* Contenido de la Tarjeta */}
+                <View style={styles.cardBody}>
+                  <View style={styles.cardBadgeRow}>
+                    <Text style={styles.cardCategoryBadge}>
+                      {isPhrase
+                        ? 'Frase útil'
+                        : formatCardCategory(card.conceptCategory, card.partOfSpeech)}
+                    </Text>
+                    {(card.cefrLevel || card.subCategory) && (
+                      <View style={styles.cardMetaPill}>
+                        <Text style={styles.cardMetaPillText} numberOfLines={1}>
+                          {[card.cefrLevel, card.subCategory].filter(Boolean).join(' · ')}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.cardTargetWord}>{card.targetWord}</Text>
+                  {displayPhonetic ? (
+                    <Text style={styles.cardPhonetic}>{displayPhonetic}</Text>
+                  ) : null}
+                  <Text style={styles.cardNativeTrans}>➔ {card.nativeTranslation}</Text>
                 </View>
-                <Text style={styles.cardTargetWord}>{card.targetWord}</Text>
-                <Text style={styles.cardPhonetic}>
-                  {!isIpaUnlocked && card.facilitatedPhonetics
-                    ? card.facilitatedPhonetics
-                    : (card.phoneticScript || card.facilitatedPhonetics)}
-                </Text>
-                <Text style={styles.cardNativeTrans}>➔ {card.nativeTranslation}</Text>
+
+                {/* Acciones Rápidas: Audio y Favorita */}
+                <View style={styles.cardActionsCol}>
+                  <TouchableOpacity
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      handleSpeak(card.targetWord);
+                    }}
+                    style={styles.cardAudioBtn}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Escuchar pronunciación de ${card.targetWord}`}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  >
+                    <Volume2 size={18} color="#765A00" />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      Haptics.selectionAsync();
+                      toggleFavorite(card.id);
+                    }}
+                    style={[styles.cardMiniBtn, card.isFavorite && styles.cardMiniBtnFavActive]}
+                    accessibilityRole="button"
+                    accessibilityLabel={card.isFavorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  >
+                    <Star
+                      size={13}
+                      color={card.isFavorite ? '#D97706' : '#747878'}
+                      fill={card.isFavorite ? '#F59E0B' : 'transparent'}
+                    />
+                  </TouchableOpacity>
+                </View>
               </View>
 
-              {/* Acciones Rápidas: Audio y Favorita */}
-              <View style={styles.cardActionsCol}>
-                <TouchableOpacity
-                  onPress={() => handleSpeak(card.targetWord)}
-                  style={styles.cardAudioBtn}
-                  activeOpacity={0.7}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Escuchar pronunciación de ${card.targetWord}`}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                >
-                  <Volume2 size={18} color="#765A00" />
-                </TouchableOpacity>
+              {/* 3 Formas Verbales Compactas */}
+              {hasVerbForms && (
+                <View style={styles.verbFormsRow}>
+                  {[
+                    { label: 'Base', value: card.verbForms?.base },
+                    { label: 'Pasado', value: card.verbForms?.past },
+                    { label: 'Part.', value: card.verbForms?.participle },
+                  ]
+                    .filter(f => Boolean(f.value))
+                    .map((f) => (
+                      <View key={f.label} style={styles.verbFormChip}>
+                        <Text style={styles.verbFormChipLabel}>{f.label}: </Text>
+                        <Text style={styles.verbFormChipValue}>{f.value}</Text>
+                      </View>
+                    ))}
+                </View>
+              )}
 
-                <TouchableOpacity
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    toggleFavorite(card.id);
-                  }}
-                  style={[styles.cardMiniBtn, card.isFavorite && styles.cardMiniBtnFavActive]}
-                  accessibilityRole="button"
-                  accessibilityLabel={card.isFavorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                >
-                  <Star
-                    size={13}
-                    color={card.isFavorite ? '#D97706' : '#747878'}
-                    fill={card.isFavorite ? '#F59E0B' : 'transparent'}
-                  />
-                </TouchableOpacity>
-              </View>
-            </View>
+              {/* Mnemotécnico o Fórmula Gramatical */}
+              {card.mnemonicHint && (
+                <View style={styles.cardMnemonicBox}>
+                  <Text style={styles.cardMnemonicText}>💡 {card.mnemonicHint}</Text>
+                </View>
+              )}
 
-            {/* Mnemotécnico o Fórmula Gramatical */}
-            {card.mnemonicHint && (
-              <View style={styles.cardMnemonicBox}>
-                <Text style={styles.cardMnemonicText}>💡 {card.mnemonicHint}</Text>
-              </View>
-            )}
-
-            {/* Oración Contextual */}
-            {card.contextSentence && (
-              <View style={styles.cardContextBox}>
-                <Text style={styles.cardContextEn}>“{card.contextSentence}”</Text>
-                {card.contextTranslation && (
-                  <Text style={styles.cardContextEs}>{card.contextTranslation}</Text>
-                )}
-              </View>
-            )}
-          </View>
-        ))
+              {/* Oración Contextual (solo si aporta contexto distinto a targetWord) */}
+              {showContext && (
+                <View style={styles.cardContextBox}>
+                  <Text style={styles.cardContextEn}>“{card.contextSentence}”</Text>
+                  {card.contextTranslation && (
+                    <Text style={styles.cardContextEs}>{card.contextTranslation}</Text>
+                  )}
+                </View>
+              )}
+            </TouchableOpacity>
+          );
+        })
       )}
     </ScrollView>
 
@@ -764,6 +950,8 @@ export default function HomeScreen() {
       <ReviewModeModal
         visible={isReviewModalVisible}
         onClose={() => setIsReviewModalVisible(false)}
+        batchLimit={batchLimit}
+        onExploreTopics={() => setShowCategorizedExplorer(true)}
       />
       <DailyPillModal
         visible={isPillModalVisible}
@@ -1041,6 +1229,48 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E0E0E0',
     ...SHADOWS.card,
+  },
+  cardItemPhrase: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#E8B400',
+  },
+  cardMetaPill: {
+    backgroundColor: '#F7F3F2',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    maxWidth: 150,
+  },
+  cardMetaPillText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#5E5E5E',
+  },
+  verbFormsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  verbFormChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F7F3F2',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: '#EAEAEA',
+  },
+  verbFormChipLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#747878',
+  },
+  verbFormChipValue: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#1C1B1B',
   },
   cardMainRow: {
     flexDirection: 'row',
@@ -1411,6 +1641,48 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#1C1B1B',
     ...SHADOWS.card,
+  },
+  dailyHeroEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  dailyHeroPacePill: {
+    backgroundColor: '#FFF8E1',
+    borderWidth: 1,
+    borderColor: '#FFE082',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  dailyHeroPacePillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#765A00',
+  },
+  avalancheBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  avalancheBannerText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#78350F',
+    lineHeight: 15,
+  },
+  dailyHeroSecondaryBtnActive: {
+    backgroundColor: '#FFF8E1',
+    borderColor: '#E8B400',
   },
   dailyHeroTop: {
     flexDirection: 'row',

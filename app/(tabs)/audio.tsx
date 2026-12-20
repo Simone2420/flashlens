@@ -9,6 +9,7 @@ import {
   Alert,
   RefreshControl,
 } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import {
   Headphones,
   Volume2,
@@ -27,6 +28,7 @@ import {
   Type,
   FileText,
   Gauge,
+  ChevronDown,
 } from 'lucide-react-native';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
@@ -39,16 +41,65 @@ import { useAudioLabStore } from '../../src/store/useAudioLabStore';
 import { useUserStore } from '../../src/store/useUserStore';
 import { useFlashcardStore } from '../../src/store/useFlashcardStore';
 import { AdaptiveDictationInput } from '../../src/components/audio/AdaptiveDictationInput';
-import { DictationDirection } from '../../src/types';
+import {
+  AudioSourceModal,
+  AudioSourceSelection,
+} from '../../src/components/audio/AudioSourceModal';
+import { DictationDirection, Flashcard } from '../../src/types';
 import { INITIAL_FLASHCARDS } from '../../src/data/mockData';
 import { AudioService, VoiceGender } from '../../src/services/audioService';
+import { flashcardApiService } from '../../src/services/api/flashcardApiService';
 
 export default function AudioLabScreen() {
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{
+    source?: string;
+    subCategories?: string;
+    customDeckId?: string;
+    label?: string;
+  }>();
   const { profile, addXP, loseLife, registerDailyActivity, lives } = useUserStore();
   const { cards } = useFlashcardStore();
   const [showNoLivesModal, setShowNoLivesModal] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Mismas cantidades de lote que Mazo 3D (SLOW: 10, MEDIUM: 15, FAST: 20)
+  const batchLimit =
+    profile.learningPace === 'SLOW' ? 10 : profile.learningPace === 'FAST' ? 20 : 15;
+
+  const [sourceSelection, setSourceSelection] = useState<AudioSourceSelection>({
+    kind: 'SMART_DUE',
+    label: 'Lote inteligente hoy',
+  });
+  const [showSourceModal, setShowSourceModal] = useState(false);
+  const [loadingBatch, setLoadingBatch] = useState(false);
+  const [remainingCount, setRemainingCount] = useState(0);
+  const practicedIdsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    if (params.source === 'CUSTOM_DECK' && params.customDeckId) {
+      setSourceSelection({
+        kind: 'CUSTOM_DECK',
+        customDeckId: String(params.customDeckId),
+        label: params.label ? String(params.label) : 'Mazo personalizado',
+      });
+      practicedIdsRef.current = [];
+    } else if (params.source === 'TOPICS' && params.subCategories) {
+      const subs = String(params.subCategories)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (subs.length > 0) {
+        setSourceSelection({
+          kind: 'TOPICS',
+          subCategories: subs,
+          cefrLevel: 'ALL',
+          label: params.label ? String(params.label) : subs.length === 1 ? subs[0] : `${subs.length} temas`,
+        });
+        practicedIdsRef.current = [];
+      }
+    }
+  }, [params.source, params.subCategories, params.customDeckId, params.label]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -164,37 +215,146 @@ export default function AudioLabScreen() {
     };
   }, [isPlaying, dictationMode, currentCardIndex, lastResult, profile.learningPace]);
 
-  const handleStartSession = (
+  const filterDeckForMode = (sourceDeck: Flashcard[], selectedMode: 'WORD' | 'SENTENCE' | 'BURST') => {
+    if (selectedMode === 'WORD') {
+      const wordsOnly = sourceDeck.filter(
+        (c) =>
+          c.cardType !== 'PHRASE' &&
+          c.conceptCategory !== 'COLLOCATION_PHRASE' &&
+          c.targetWord.trim().split(/\s+/).length <= 3
+      );
+      return wordsOnly.length > 0 ? wordsOnly : sourceDeck;
+    }
+    if (selectedMode === 'SENTENCE') {
+      const withSentence = sourceDeck.filter(
+        (c) => Boolean(c.contextSentence && c.contextSentence.trim().length > 0)
+      );
+      const sorted = [...(withSentence.length > 0 ? withSentence : sourceDeck)].sort(
+        (a, b) => (b.cardType === 'PHRASE' ? 1 : 0) - (a.cardType === 'PHRASE' ? 1 : 0)
+      );
+      return sorted;
+    }
+    return sourceDeck;
+  };
+
+  const handleStartSession = async (
     selectedMode: 'WORD' | 'SENTENCE' | 'BURST' = dictationMode,
-    selectedDirection: DictationDirection = dictationDirection
+    selectedDirection: DictationDirection = dictationDirection,
+    options?: { appendExclude?: boolean }
   ) => {
     if (lives.currentLives <= 0) {
       setShowNoLivesModal(true);
       return;
     }
+    if (loadingBatch) return;
     clearPendingAudioTimers();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const baseDeck = cards.length > 0 ? cards : [];
-    const filteredDeck =
-      selectedMode === 'WORD'
-        ? baseDeck.filter(
-            (c) =>
-              c.cardType !== 'PHRASE' &&
-              c.conceptCategory !== 'COLLOCATION_PHRASE' &&
-              c.targetWord.trim().split(/\s+/).length <= 3
-          )
-        : baseDeck;
-    const targetDeck = filteredDeck.length > 0 ? filteredDeck : baseDeck;
-    startSession(targetDeck, selectedMode, selectedDirection);
-    setIsPlaying(true);
-    setIsCompleted(false);
-    setCurrentTextValue('');
-    setSelectedBurstOption(null);
 
-    if (targetDeck.length > 0) {
-      nextAudioTimerRef.current = setTimeout(() => {
-        playTargetAudio(targetDeck[0], selectedMode, selectedDirection);
-      }, 400);
+    const excludeIds = options?.appendExclude ? practicedIdsRef.current : [];
+    if (!options?.appendExclude) {
+      practicedIdsRef.current = [];
+    }
+
+    const excludeSet = new Set(excludeIds);
+    const cardTypeFilter =
+      selectedMode === 'WORD' ? 'WORDS' : selectedMode === 'SENTENCE' ? 'ALL' : 'ALL';
+
+    setLoadingBatch(true);
+    let targetDeck: Flashcard[] = [];
+    let nextRemaining = 0;
+
+    try {
+      if (
+        sourceSelection.kind === 'SMART_DUE' ||
+        sourceSelection.kind === 'TOPICS' ||
+        sourceSelection.kind === 'CUSTOM_DECK'
+      ) {
+        try {
+          const res = await flashcardApiService.getPaginatedDue({
+            limit: batchLimit,
+            cardTypeFilter,
+            subCategories:
+              sourceSelection.kind === 'TOPICS' ? sourceSelection.subCategories : undefined,
+            customDeckId:
+              sourceSelection.kind === 'CUSTOM_DECK' ? sourceSelection.customDeckId : undefined,
+            onlyDue: sourceSelection.kind === 'SMART_DUE',
+            excludeIds,
+          });
+          let fetched = res.cards || [];
+          // Si no hay pendientes hoy en SMART_DUE en el primer bloque, permitir práctica general paginada
+          if (fetched.length === 0 && sourceSelection.kind === 'SMART_DUE' && excludeIds.length === 0) {
+            const fallbackRes = await flashcardApiService.getPaginatedDue({
+              limit: batchLimit,
+              cardTypeFilter,
+              onlyDue: false,
+            });
+            fetched = fallbackRes.cards || [];
+            nextRemaining =
+              fallbackRes.remaining_after_session ??
+              Math.max(0, (fallbackRes.total_due ?? 0) - fetched.length);
+          } else {
+            nextRemaining =
+              res.remaining_after_session ?? Math.max(0, (res.total_due ?? 0) - fetched.length);
+          }
+          targetDeck = filterDeckForMode(fetched, selectedMode);
+        } catch {
+          // Offline fallback
+          let localPool = cards.filter((c) => !excludeSet.has(c.id));
+          if (sourceSelection.kind === 'TOPICS') {
+            const subs = new Set(sourceSelection.subCategories);
+            localPool = localPool.filter((c) => subs.has(c.subCategory || 'General'));
+          }
+          localPool = filterDeckForMode(localPool, selectedMode);
+          targetDeck = localPool.slice(0, batchLimit);
+          nextRemaining = Math.max(0, localPool.length - targetDeck.length);
+        }
+      } else {
+        // Modos locales rápidos: HARD | FAVORITES | LENS
+        let localPool = cards.filter((c) => !excludeSet.has(c.id));
+        if (sourceSelection.kind === 'HARD') {
+          localPool = localPool.filter(
+            (c) =>
+              (c.easeFactor !== undefined && c.easeFactor < 2.1) ||
+              c.lastRating === 'AGAIN' ||
+              c.lastRating === 'HARD'
+          );
+        } else if (sourceSelection.kind === 'FAVORITES') {
+          localPool = localPool.filter((c) => Boolean(c.isFavorite));
+        } else if (sourceSelection.kind === 'LENS') {
+          localPool = localPool.filter((c) => c.createdVia === 'CAMERA');
+        }
+        localPool = filterDeckForMode(localPool, selectedMode);
+        targetDeck = localPool.slice(0, batchLimit);
+        nextRemaining = Math.max(0, localPool.length - targetDeck.length);
+      }
+
+      if (targetDeck.length === 0) {
+        const fallbackLocal = filterDeckForMode(
+          cards.filter((c) => !excludeSet.has(c.id)),
+          selectedMode
+        );
+        targetDeck = fallbackLocal.slice(0, batchLimit);
+        nextRemaining = Math.max(0, fallbackLocal.length - targetDeck.length);
+      }
+
+      practicedIdsRef.current = Array.from(
+        new Set([...practicedIdsRef.current, ...targetDeck.map((c) => c.id)])
+      );
+      setRemainingCount(nextRemaining);
+
+      startSession(targetDeck, selectedMode, selectedDirection);
+      setIsPlaying(true);
+      setIsCompleted(false);
+      setCurrentTextValue('');
+      setSelectedBurstOption(null);
+
+      if (targetDeck.length > 0) {
+        nextAudioTimerRef.current = setTimeout(() => {
+          playTargetAudio(targetDeck[0], selectedMode, selectedDirection);
+        }, 400);
+      }
+    } finally {
+      setLoadingBatch(false);
     }
   };
 
@@ -202,6 +362,8 @@ export default function AudioLabScreen() {
     clearPendingAudioTimers();
     Speech.stop();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    practicedIdsRef.current = [];
+    setRemainingCount(0);
     resetSession();
     setIsPlaying(false);
     setIsCompleted(false);
@@ -486,28 +648,58 @@ export default function AudioLabScreen() {
             )}
           </View>
 
+          {/* Pill compacto y opcional de origen de tarjetas */}
+          <TouchableOpacity
+            activeOpacity={0.82}
+            onPress={() => {
+              Haptics.selectionAsync();
+              setShowSourceModal(true);
+            }}
+            style={styles.originPillBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Cambiar origen de tarjetas para Audio Lab"
+          >
+            <Text style={styles.originPillLabel} numberOfLines={1}>
+              Origen:{' '}
+              <Text style={styles.originPillValue}>
+                {sourceSelection.label} ({batchLimit})
+              </Text>
+            </Text>
+            <View style={styles.originPillAction}>
+              <Text style={styles.originPillActionText}>Cambiar</Text>
+              <ChevronDown size={13} color="#765A00" />
+            </View>
+          </TouchableOpacity>
+
           {/* Botón Iniciar Sesión de Alto Impacto */}
           <TouchableOpacity
             activeOpacity={0.85}
+            disabled={loadingBatch}
             onPress={() => handleStartSession(dictationMode, dictationDirection)}
-            style={styles.startSessionBtn}
+            style={[styles.startSessionBtn, loadingBatch && { opacity: 0.7 }]}
           >
             <View style={styles.startIconCircle}>
               <Play size={18} color="#1C1B1B" fill="#1C1B1B" />
             </View>
             <View style={styles.startBtnTextBox}>
-              <Text style={styles.startSessionBtnTitle}>COMENZAR ENTRENAMIENTO</Text>
+              <Text style={styles.startSessionBtnTitle}>
+                {loadingBatch ? 'PREPARANDO BLOQUE...' : 'COMENZAR ENTRENAMIENTO'}
+              </Text>
               <Text style={styles.startSessionBtnSubtitle}>
                 {dictationMode === 'BURST'
-                  ? '⚡ Desafío Ráfaga 15s'
+                  ? `⚡ Ráfaga 15s • Hasta ${batchLimit} tarjetas`
                   : dictationDirection === 'INVERSE'
-                  ? `🇪🇸 Piensa en Inglés • ${dictationMode === 'WORD' ? 'Palabras' : 'Oraciones'}`
+                  ? `Piensa en Inglés • ${dictationMode === 'WORD' ? 'Palabras' : 'Oraciones'}`
                   : dictationDirection === 'NATIVE_INVERSE'
-                  ? `✨ Inverso Nativo • ${dictationMode === 'WORD' ? 'Palabras' : 'Oraciones'}`
-                  : `🎧 Oído en Inglés • ${dictationMode === 'WORD' ? 'Palabras' : 'Oraciones'}`}
+                  ? `Inverso Nativo • ${dictationMode === 'WORD' ? 'Palabras' : 'Oraciones'}`
+                  : `Oído en Inglés • ${dictationMode === 'WORD' ? 'Palabras' : 'Oraciones'}`}
               </Text>
             </View>
           </TouchableOpacity>
+
+          <Text style={styles.sm2WeightNote}>
+            Refuerza SM-2 con peso suave (50%) • Bloques de {batchLimit} según tu ritmo
+          </Text>
         </ScrollView>
       ) : isPlaying && !isCompleted ? (
         // 2. PANTALLA DE SESIÓN ACTIVA
@@ -562,6 +754,9 @@ export default function AudioLabScreen() {
               </Text>
             </View>
           </View>
+          <Text style={styles.sessionOriginCaption} numberOfLines={1}>
+            {sourceSelection.label} • SM-2 peso suave (50%)
+          </Text>
 
           {/* Temporizador para Modo Ráfaga (BURST) */}
           {dictationMode === 'BURST' && (
@@ -854,13 +1049,55 @@ export default function AudioLabScreen() {
               </View>
             </View>
 
-            <TouchableOpacity onPress={handleExitSession} style={styles.retrySessionBtn}>
-              <RotateCcw size={18} color="#1C1B1B" />
-              <Text style={styles.retrySessionBtnText}>VOLVER AL MENÚ DE AUDIO</Text>
+            {remainingCount > 0 ? (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                disabled={loadingBatch}
+                onPress={() =>
+                  handleStartSession(dictationMode, dictationDirection, { appendExclude: true })
+                }
+                style={[styles.retrySessionBtn, loadingBatch && { opacity: 0.7 }]}
+              >
+                <Play size={16} color="#1C1B1B" fill="#1C1B1B" />
+                <Text style={styles.retrySessionBtnText}>
+                  {loadingBatch
+                    ? 'CARGANDO BLOQUE...'
+                    : `SIGUIENTE BLOQUE (+${remainingCount} EN RESERVA)`}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.allDoneBadge}>
+                <CheckCircle2 size={16} color="#166534" />
+                <Text style={styles.allDoneBadgeText}>Completaste todas las tarjetas de este origen</Text>
+              </View>
+            )}
+
+            <TouchableOpacity
+              onPress={handleExitSession}
+              style={styles.exitMenuBtn}
+              activeOpacity={0.8}
+            >
+              <RotateCcw size={16} color="#5E5E5E" />
+              <Text style={styles.exitMenuBtnText}>SALIR / CAMBIAR MODO</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
       )}
+
+      {/* Modal selector de origen de tarjetas */}
+      <AudioSourceModal
+        visible={showSourceModal}
+        currentSelection={sourceSelection}
+        batchLimit={batchLimit}
+        allCards={cards}
+        dictationMode={dictationMode}
+        onClose={() => setShowSourceModal(false)}
+        onSelect={(selection) => {
+          practicedIdsRef.current = [];
+          setRemainingCount(0);
+          setSourceSelection(selection);
+        }}
+      />
 
       {/* Modal de Vidas Agotadas */}
       <NoLivesModal
@@ -1578,5 +1815,92 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '900',
     color: '#1C1B1B',
+  },
+  originPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFDF5',
+    borderWidth: 1,
+    borderColor: '#FFE082',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 12,
+    gap: 8,
+  },
+  originPillLabel: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#5E5E5E',
+  },
+  originPillValue: {
+    fontWeight: '800',
+    color: '#1C1B1B',
+  },
+  originPillAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: '#FFF8E1',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  originPillActionText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#765A00',
+  },
+  sm2WeightNote: {
+    textAlign: 'center',
+    fontSize: 11,
+    color: '#747878',
+    fontWeight: '600',
+    marginTop: 10,
+  },
+  sessionOriginCaption: {
+    textAlign: 'center',
+    fontSize: 11,
+    color: '#747878',
+    fontWeight: '600',
+    marginTop: -6,
+    marginBottom: 10,
+  },
+  allDoneBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    width: '100%',
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#86EFAC',
+    marginBottom: 10,
+  },
+  allDoneBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#166534',
+  },
+  exitMenuBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+    marginTop: 10,
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: '#F1EDEC',
+  },
+  exitMenuBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#5E5E5E',
   },
 });

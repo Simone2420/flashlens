@@ -11,7 +11,7 @@ import { imageGenerationService } from '../services/imageGenerationService';
 
 interface FlashcardState {
   cards: Flashcard[];
-  activeCardTypeFilter: 'ALL' | CardType;
+  activeCardTypeFilter: 'ALL' | 'WORDS' | CardType;
   selectedCategories: ConceptCategory[];
   searchQuery: string;
 
@@ -19,7 +19,7 @@ interface FlashcardState {
   fetchCardsFromApi: () => Promise<void>;
 
   // Actions
-  setCardTypeFilter: (filter: 'ALL' | CardType) => void;
+  setCardTypeFilter: (filter: 'ALL' | 'WORDS' | CardType) => void;
   toggleCategoryFilter: (category: ConceptCategory) => void;
   clearCategoryFilters: () => void;
   setSearchQuery: (query: string) => void;
@@ -167,8 +167,10 @@ export const useFlashcardStore = create<FlashcardState>()(
             return false;
           }
 
-          // Filtro por tipo de tarjeta (Vocabulario vs Abstracto)
-          if (activeCardTypeFilter !== 'ALL' && card.cardType !== activeCardTypeFilter) {
+          // Filtro por tipo de tarjeta (Palabras = VOCABULARY + ABSTRACT, Frases = PHRASE)
+          if (activeCardTypeFilter === 'WORDS') {
+            if (card.cardType === 'PHRASE') return false;
+          } else if (activeCardTypeFilter !== 'ALL' && card.cardType !== activeCardTypeFilter) {
             return false;
           }
 

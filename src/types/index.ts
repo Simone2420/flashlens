@@ -351,6 +351,7 @@ export interface RoadmapNode {
   pendingMistakesCount?: number;
   nodeType?: 'CORE' | 'CAREER_PREAMBLE';
   careerTrack?: CareerTrack | null;
+  hasSpecialistSublesson?: boolean;
   sublessons?: Sublesson[];
 }
 
@@ -477,5 +478,6 @@ export interface PaginatedDueResponse {
   total_due: number;
   batch_limit: number;
   returned_count: number;
+  remaining_after_session?: number;
   avalanche_active: boolean;
 }

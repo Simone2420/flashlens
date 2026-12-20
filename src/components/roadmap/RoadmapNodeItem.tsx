@@ -79,6 +79,14 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
   const isLocked = node.status === 'LOCKED';
   const isCompleted = node.status === 'COMPLETED';
   const isActive = node.status === 'ACTIVE';
+  const isPreamble =
+    node.nodeType === 'CAREER_PREAMBLE' ||
+    node.id.startsWith('preamble_') ||
+    node.id.startsWith('a2_preamble_');
+  const isSpecialist =
+    !isPreamble &&
+    (Boolean(node.hasSpecialistSublesson) ||
+      ['a2_node_11', 'a2_node_16', 'a2_node_17'].includes(node.id));
 
   const total = node.totalSublessons || 5;
   const completed = node.completedSublessons || (isCompleted ? total : 0);
@@ -158,6 +166,7 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
             { width: size - 10, height: size - 10, borderRadius: (size - 10) / 2 },
             isActive && styles.innerActive,
             isCompleted && styles.innerCompleted,
+            isPreamble && !isLocked && styles.innerPreamble,
             isLocked && styles.innerLocked,
           ]}
         >
@@ -213,10 +222,19 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
         >
           {node.title}
         </Text>
-        {([11, 16, 17].includes(node.orderIndex) ||
-          ['a2_node_11', 'a2_node_16', 'a2_node_17'].includes(node.id)) && (
-          <View style={{ marginTop: 3, paddingHorizontal: 6, paddingVertical: 1, backgroundColor: '#E6F4EA', borderWidth: 1, borderColor: '#059669', borderRadius: 8 }}>
-            <Text style={{ fontSize: 8, fontWeight: '900', color: '#065F46' }}>🎯 Área</Text>
+        {isSpecialist && (
+          <View
+            style={{
+              marginTop: 4,
+              paddingHorizontal: 7,
+              paddingVertical: 2,
+              backgroundColor: '#F0FDF4',
+              borderWidth: 1,
+              borderColor: '#86EFAC',
+              borderRadius: 999,
+            }}
+          >
+            <Text style={{ fontSize: 8, fontWeight: '800', color: '#166534' }}>🎯 Área</Text>
           </View>
         )}
       </View>
@@ -257,6 +275,10 @@ const styles = StyleSheet.create({
   innerActive: {
     backgroundColor: '#FFE680',
     borderColor: '#E8B400',
+  },
+  innerPreamble: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#16A34A',
   },
   innerCompleted: {
     backgroundColor: '#FFEB80',
