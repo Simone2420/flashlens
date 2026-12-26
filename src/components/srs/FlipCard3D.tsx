@@ -27,6 +27,8 @@ import { Badge } from '../common/Badge';
 import { useRoadmapStore } from '../../store/useRoadmapStore';
 import { useFlashcardStore } from '../../store/useFlashcardStore';
 import { useUserStore } from '../../store/useUserStore';
+import { AudioSpeedPill } from '../common/AudioSpeedPill';
+import { VerbConjugationModal } from './VerbConjugationModal';
 
 export const getCardEmoji = (card: Flashcard) => {
   const w = (card.targetWord || '').toLowerCase();
@@ -83,6 +85,7 @@ interface FlipCard3DProps {
   card: Flashcard;
   onRate: (rating: ReviewRating) => void;
   autoPlayAudio?: boolean;
+  forcedFrontMode?: MazoFrontMode;
 }
 
 const { width, height: screenHeight } = Dimensions.get('window');
@@ -93,9 +96,11 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
   card,
   onRate,
   autoPlayAudio = false,
+  forcedFrontMode,
 }) => {
   const [isFlipped, setIsFlipped] = useState(false);
   const [hasImageError, setHasImageError] = useState(false);
+  const [showConjugationModal, setShowConjugationModal] = useState(false);
   const isIpaUnlocked = useRoadmapStore(state => state.isNodeCompleted('a1_node_9'));
   const displayedPhonetics = isIpaUnlocked
     ? card.phoneticScript
@@ -121,7 +126,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
     )
   );
 
-  const { profile, updatePreferences } = useUserStore();
+  const { profile, updatePreferences, audioPlaybackRate } = useUserStore();
   const [frontMode, setFrontMode] = useState<MazoFrontMode>(
     profile.mazoFrontMode || 'ENGLISH_IMAGE'
   );
@@ -130,6 +135,8 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
       ? false
       : Boolean(profile.mazoMinimalMode)
   );
+  const effectiveFrontMode: MazoFrontMode = forcedFrontMode ?? frontMode;
+  const effectiveMinimalMode = effectiveFrontMode === 'IMAGE_ONLY' ? false : minimalMode;
 
   useEffect(() => {
     const nextFront = profile.mazoFrontMode || 'ENGLISH_IMAGE';
@@ -142,11 +149,11 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
     setIsFlipped(false);
     rotation.value = 0;
     setHasImageError(false);
+    setShowConjugationModal(false);
 
     // Solo reproducir en el frente cuando el texto en inglés ya está visible (evita spoilers en ES+Img / Solo Img)
-    const activeFront = profile.mazoFrontMode || 'ENGLISH_IMAGE';
-    if (autoPlayAudio && activeFront === 'ENGLISH_IMAGE') {
-      AudioService.speak(card.targetWord, 'en-US');
+    if (autoPlayAudio && effectiveFrontMode === 'ENGLISH_IMAGE') {
+      AudioService.speak(card.targetWord, { language: 'en-US', rate: audioPlaybackRate });
     }
   }, [card.id]);
 
@@ -159,7 +166,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
     });
 
     if (nextFlipped) {
-      AudioService.speak(card.targetWord, 'en-US');
+      AudioService.speak(card.targetWord, { language: 'en-US', rate: audioPlaybackRate });
     }
   };
 
@@ -215,10 +222,11 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
   });
 
   const handleSpeak = (text: string) => {
-    AudioService.speak(text, 'en-US');
+    AudioService.speak(text, { language: 'en-US', rate: audioPlaybackRate });
   };
 
   const handleFrontModeChange = async (mode: MazoFrontMode) => {
+    if (forcedFrontMode) return;
     setFrontMode(mode);
     if (mode === 'IMAGE_ONLY') setMinimalMode(false);
     try {
@@ -232,7 +240,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
   };
 
   const handleMinimalToggle = async () => {
-    if (frontMode === 'IMAGE_ONLY') return;
+    if (forcedFrontMode || frontMode === 'IMAGE_ONLY') return;
     const next = !minimalMode;
     setMinimalMode(next);
     try {
@@ -244,7 +252,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
 
   const effectiveImage = card.customLocalImageUrl || card.imageUrl;
   const isPhrase = card.cardType === 'PHRASE';
-  const showMinimalTextStage = minimalMode && frontMode !== 'IMAGE_ONLY';
+  const showMinimalTextStage = effectiveMinimalMode && effectiveFrontMode !== 'IMAGE_ONLY';
   const showContext =
     Boolean(card.contextSentence) &&
     card.contextSentence.trim().toLowerCase() !== card.targetWord.trim().toLowerCase();
@@ -254,9 +262,9 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
     { label: 'Participio', value: card.verbForms?.participle },
   ].filter((item): item is { label: string; value: string } => Boolean(item.value));
   const frontPromptLabel =
-    frontMode === 'IMAGE_ONLY'
+    effectiveFrontMode === 'IMAGE_ONLY'
       ? 'Adquisición visual · Solo imagen'
-      : frontMode === 'SPANISH_IMAGE'
+      : effectiveFrontMode === 'SPANISH_IMAGE'
       ? '¿Cómo se dice en inglés?'
       : '¿Qué significa en español?';
   const adaptiveWordSize =
@@ -265,50 +273,63 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
   return (
     <View style={styles.container}>
       {/* Barra de Modos v1.2 — Segmented editorial limpio */}
-      <View style={styles.modeBarRow}>
-        <View style={styles.modeSegmentedTrack}>
-          {(
-            [
-              { id: 'ENGLISH_IMAGE', label: 'EN + Img' },
-              { id: 'SPANISH_IMAGE', label: 'ES + Img' },
-              { id: 'IMAGE_ONLY', label: 'Solo Img' },
-            ] as const
-          ).map((m) => {
-            const active = frontMode === m.id;
-            return (
-              <TouchableOpacity
-                key={m.id}
-                activeOpacity={0.85}
-                onPress={() => handleFrontModeChange(m.id)}
-                style={[styles.modeSegmentPill, active && styles.modeSegmentPillActive]}
+      <View style={[styles.modeBarRow, { flexWrap: 'wrap' }]}>
+        {forcedFrontMode ? (
+          <View style={[styles.modeSegmentPill, styles.modeSegmentPillActive]}>
+            <Text style={[styles.modeSegmentText, styles.modeSegmentTextActive]}>
+              ⚡ Sprint Visual · Solo Img
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.modeSegmentedTrack}>
+            {(
+              [
+                { id: 'ENGLISH_IMAGE', label: 'EN + Img' },
+                { id: 'SPANISH_IMAGE', label: 'ES + Img' },
+                { id: 'IMAGE_ONLY', label: 'Solo Img' },
+              ] as const
+            ).map((m) => {
+              const active = frontMode === m.id;
+              return (
+                <TouchableOpacity
+                  key={m.id}
+                  activeOpacity={0.85}
+                  onPress={() => handleFrontModeChange(m.id)}
+                  style={[styles.modeSegmentPill, active && styles.modeSegmentPillActive]}
+                >
+                  <Text style={[styles.modeSegmentText, active && styles.modeSegmentTextActive]}>
+                    {m.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <AudioSpeedPill compact />
+          {!forcedFrontMode && (
+            <TouchableOpacity
+              activeOpacity={0.8}
+              disabled={frontMode === 'IMAGE_ONLY'}
+              onPress={handleMinimalToggle}
+              style={[
+                styles.minimalTogglePill,
+                frontMode === 'IMAGE_ONLY' && styles.minimalToggleDisabled,
+                frontMode !== 'IMAGE_ONLY' && minimalMode && styles.minimalToggleActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.minimalToggleText,
+                  frontMode === 'IMAGE_ONLY' && styles.minimalToggleTextDisabled,
+                  frontMode !== 'IMAGE_ONLY' && minimalMode && styles.minimalToggleTextActive,
+                ]}
               >
-                <Text style={[styles.modeSegmentText, active && styles.modeSegmentTextActive]}>
-                  {m.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+                {frontMode === 'IMAGE_ONLY' ? 'Minimal N/A' : minimalMode ? 'Minimal ON' : 'Minimal'}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
-        <TouchableOpacity
-          activeOpacity={0.8}
-          disabled={frontMode === 'IMAGE_ONLY'}
-          onPress={handleMinimalToggle}
-          style={[
-            styles.minimalTogglePill,
-            frontMode === 'IMAGE_ONLY' && styles.minimalToggleDisabled,
-            frontMode !== 'IMAGE_ONLY' && minimalMode && styles.minimalToggleActive,
-          ]}
-        >
-          <Text
-            style={[
-              styles.minimalToggleText,
-              frontMode === 'IMAGE_ONLY' && styles.minimalToggleTextDisabled,
-              frontMode !== 'IMAGE_ONLY' && minimalMode && styles.minimalToggleTextActive,
-            ]}
-          >
-            {frontMode === 'IMAGE_ONLY' ? 'Minimal N/A' : minimalMode ? 'Minimal ON' : 'Minimal'}
-          </Text>
-        </TouchableOpacity>
       </View>
 
       {/* Contenedor de la Tarjeta Flip */}
@@ -345,7 +366,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                   />
                 </Animated.View>
               </TouchableOpacity>
-              {frontMode === 'ENGLISH_IMAGE' && (
+              {effectiveFrontMode === 'ENGLISH_IMAGE' && (
                 <TouchableOpacity
                   onPress={() => handleSpeak(card.targetWord)}
                   style={styles.soundButton}
@@ -408,7 +429,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                   ) : null}
                 </View>
 
-                {frontMode !== 'IMAGE_ONLY' && (
+                {effectiveFrontMode !== 'IMAGE_ONLY' && (
                   <View style={styles.frontWordPill}>
                     <Text
                       style={[
@@ -417,7 +438,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                       ]}
                       numberOfLines={3}
                     >
-                      {frontMode === 'SPANISH_IMAGE' ? card.nativeTranslation : card.targetWord}
+                      {effectiveFrontMode === 'SPANISH_IMAGE' ? card.nativeTranslation : card.targetWord}
                     </Text>
                   </View>
                 )}
@@ -575,6 +596,26 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                 </View>
               )}
 
+              {(card.partOfSpeech === 'VERB' || Boolean(card.verbForms)) && (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setShowConjugationModal(true)}
+                  style={{
+                    marginTop: 8,
+                    paddingVertical: 8,
+                    paddingHorizontal: 10,
+                    backgroundColor: '#FFF8E1',
+                    borderWidth: 1.5,
+                    borderColor: '#1C1B1B',
+                    borderRadius: 10,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '900', color: '#1C1B1B' }}>
+                    📐 Ver conjugación completa
+                  </Text>
+                </TouchableOpacity>
+              )}
+
               {/* Otros Significados / Sinónimos Admitidos */}
               {otherMeanings.length > 0 && (
                 <View style={styles.otherMeaningsContainer}>
@@ -695,6 +736,12 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
           <Text style={styles.flipActionText}>GIRAR Y REVELAR</Text>
         </TouchableOpacity>
       )}
+
+      <VerbConjugationModal
+        visible={showConjugationModal}
+        card={card}
+        onClose={() => setShowConjugationModal(false)}
+      />
     </View>
   );
 };

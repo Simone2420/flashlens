@@ -30,6 +30,8 @@ import {
 } from '../../types';
 import { flashcardApiService } from '../../services/api/flashcardApiService';
 import { COLORS, SHADOWS } from '../../constants/theme';
+import { VerbFormsQuizModal } from './VerbFormsQuizModal';
+import { getCompleteVerbCards } from '../../services/verbConjugationEngine';
 
 interface MazoHubAndHierarchyProps {
   allCards: Flashcard[];
@@ -51,11 +53,14 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
 
   const [levelTab, setLevelTab] = useState<'A1' | 'A2'>('A1');
   const [mixLevels, setMixLevels] = useState(false);
-  const [filterType, setFilterType] = useState<'ALL' | 'VOCABULARY' | 'PHRASE'>('ALL');
+  const [filterType, setFilterType] = useState<'ALL' | 'VOCABULARY' | 'PHRASE' | 'PHRASAL_IDIOM'>('ALL');
   const [expandedMegas, setExpandedMegas] = useState<Record<string, boolean>>({});
   const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
 
   const [showCustomizeModal, setShowCustomizeModal] = useState(false);
+  const [showVerbQuizModal, setShowVerbQuizModal] = useState(false);
+  const [phrasalIdiomCount, setPhrasalIdiomCount] = useState(0);
+  const [verbsWithFormsCount, setVerbsWithFormsCount] = useState(0);
   const [excludedCardIds, setExcludedCardIds] = useState<string[]>([]);
   const [deckName, setDeckName] = useState('');
   const [deckFeedback, setDeckFeedback] = useState<string | null>(null);
@@ -70,6 +75,8 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
         flashcardApiService.listCustomDecks(),
       ]);
       onHubSummaryLoaded?.(h);
+      setPhrasalIdiomCount(h.counts?.phrasal_idioms ?? 0);
+      setVerbsWithFormsCount(h.counts?.verbs_with_forms ?? 0);
       setHierarchy(hier);
       setCustomDecks(decks);
       if (hier.length > 0) {
@@ -127,11 +134,15 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
         due_cards: 0,
         vocabulary_count: 0,
         phrase_count: 0,
+        phrasal_idiom_count: 0,
         cefr_levels: [],
       });
       s.total_cards += 1;
       if (c.cardType === 'PHRASE') s.phrase_count += 1;
       else s.vocabulary_count += 1;
+      if (c.conceptCategory === 'PHRASAL_VERB' || c.conceptCategory === 'IDIOM_EXPRESSION') {
+        s.phrasal_idiom_count += 1;
+      }
       if (!s.cefr_levels.includes(lvl)) s.cefr_levels.push(lvl);
     }
     return Object.entries(megaMap).map(([mega_category, v]) => ({
@@ -149,9 +160,18 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
       if (!selectedSubs.includes(sub)) return false;
       if (filterType === 'VOCABULARY' && c.cardType === 'PHRASE') return false;
       if (filterType === 'PHRASE' && c.cardType !== 'PHRASE') return false;
+      if (
+        filterType === 'PHRASAL_IDIOM' &&
+        c.conceptCategory !== 'PHRASAL_VERB' &&
+        c.conceptCategory !== 'IDIOM_EXPRESSION'
+      ) {
+        return false;
+      }
       return true;
     });
   }, [allCards, selectedSubs, filterType]);
+
+  const localVerbCardsCount = useMemo(() => getCompleteVerbCards(allCards).length, [allCards]);
 
   const cardsGroupedBySub = useMemo(() => {
     const groups: Record<string, Flashcard[]> = {};
@@ -307,6 +327,52 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
         </TouchableOpacity>
       </View>
 
+      {/* Accesos rápidos Sprint Visual 5 min y Quiz Verbos V1-V2-V3 */}
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => router.push({ pathname: '/srs/review', params: { mode: 'SPRINT_5M' } } as any)}
+          style={{
+            flex: 1,
+            paddingVertical: 9,
+            paddingHorizontal: 10,
+            backgroundColor: '#FFFDF5',
+            borderWidth: 1.5,
+            borderColor: '#1C1B1B',
+            borderRadius: 12,
+            alignItems: 'center',
+          }}
+        >
+          <Text style={{ fontSize: 11, fontWeight: '900', color: '#1C1B1B' }}>
+            ⚡ Sprint Visual 5m
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => {
+            if (localVerbCardsCount < 4) {
+              setDeckFeedback('Desbloquea al menos 4 verbos con V1/V2/V3 para activar el Quiz.');
+              return;
+            }
+            setShowVerbQuizModal(true);
+          }}
+          style={{
+            flex: 1,
+            paddingVertical: 9,
+            paddingHorizontal: 10,
+            backgroundColor: '#FFFFFF',
+            borderWidth: 1.5,
+            borderColor: '#1C1B1B',
+            borderRadius: 12,
+            alignItems: 'center',
+          }}
+        >
+          <Text style={{ fontSize: 11, fontWeight: '900', color: '#1C1B1B' }}>
+            ⚡ Verbos V1-V2-V3 ({verbsWithFormsCount || localVerbCardsCount})
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       {deckFeedback && (
         <View style={styles.feedbackBox}>
           <Text style={styles.feedbackText}>{deckFeedback}</Text>
@@ -362,7 +428,10 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
           {/* Segmented filter de tipo de tarjeta */}
           <View style={styles.typeSegmentedRow}>
             {(['ALL', 'VOCABULARY', 'PHRASE'] as const).map((ft) => {
-              const active = filterType === ft;
+              const active =
+                ft === 'PHRASE'
+                  ? filterType === 'PHRASE' || filterType === 'PHRASAL_IDIOM'
+                  : filterType === ft;
               return (
                 <TouchableOpacity
                   key={ft}
@@ -384,6 +453,48 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
             })}
           </View>
 
+          {(filterType === 'PHRASE' || filterType === 'PHRASAL_IDIOM') && (
+            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setFilterType('PHRASE')}
+                style={[
+                  styles.levelPill,
+                  filterType === 'PHRASE' && styles.levelPillActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.levelPillText,
+                    filterType === 'PHRASE' && styles.levelPillTextActive,
+                  ]}
+                >
+                  Todas las frases
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setFilterType('PHRASAL_IDIOM')}
+                style={[
+                  styles.levelPill,
+                  filterType === 'PHRASAL_IDIOM' && {
+                    backgroundColor: '#FFD400',
+                    borderColor: '#1C1B1B',
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.levelPillText,
+                    filterType === 'PHRASAL_IDIOM' && { color: '#1C1B1B', fontWeight: '900' },
+                  ]}
+                >
+                  ⚡ Phrasal / Modismos ({phrasalIdiomCount})
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* Acordeones de Mega-Categorías */}
           {(() => {
             const visibleMegas = effectiveHierarchy
@@ -397,6 +508,7 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
                   if (!lvlOk) return false;
                   if (filterType === 'VOCABULARY' && s.vocabulary_count === 0) return false;
                   if (filterType === 'PHRASE' && s.phrase_count === 0) return false;
+                  if (filterType === 'PHRASAL_IDIOM' && (s.phrasal_idiom_count ?? 0) === 0) return false;
                   return true;
                 }),
               }))
@@ -461,6 +573,8 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
                             ? sub.vocabulary_count
                             : filterType === 'PHRASE'
                             ? sub.phrase_count
+                            : filterType === 'PHRASAL_IDIOM'
+                            ? sub.phrasal_idiom_count ?? 0
                             : sub.total_cards;
                         return (
                           <TouchableOpacity
@@ -721,6 +835,12 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
           </View>
         </View>
       </Modal>
+
+      <VerbFormsQuizModal
+        visible={showVerbQuizModal}
+        cards={allCards}
+        onClose={() => setShowVerbQuizModal(false)}
+      />
     </View>
   );
 };

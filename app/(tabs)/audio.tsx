@@ -49,6 +49,7 @@ import { DictationDirection, Flashcard } from '../../src/types';
 import { INITIAL_FLASHCARDS } from '../../src/data/mockData';
 import { AudioService, VoiceGender } from '../../src/services/audioService';
 import { flashcardApiService } from '../../src/services/api/flashcardApiService';
+import { AudioSpeedPill } from '../../src/components/common/AudioSpeedPill';
 
 export default function AudioLabScreen() {
   const insets = useSafeAreaInsets();
@@ -112,8 +113,8 @@ export default function AudioLabScreen() {
       setRefreshing(false);
     }
   }, []);
-  const [selectedSpeed, setSelectedSpeed] = useState<number>(profile.learningPace === 'SLOW' ? 0.75 : 1.0);
-  const FREE_SPEEDS = [0.75, 1.0, 1.25];
+  const audioPlaybackRate = useUserStore((s) => s.audioPlaybackRate);
+  const selectedSpeed = audioPlaybackRate || (profile.learningPace === 'SLOW' ? 0.75 : 1.0);
   const {
     currentCardIndex,
     sessionCards,
@@ -795,27 +796,7 @@ export default function AudioLabScreen() {
                 <Gauge size={13} color="#765A00" />
                 <Text style={styles.speedSelectorTitle}>VELOCIDAD</Text>
               </View>
-              <View style={styles.speedChipsRow}>
-                {FREE_SPEEDS.map((spd) => {
-                  const isSelected = selectedSpeed === spd;
-                  return (
-                    <TouchableOpacity
-                      key={spd}
-                      activeOpacity={0.75}
-                      onPress={() => {
-                        Haptics.selectionAsync();
-                        setSelectedSpeed(spd);
-                      }}
-                      style={[styles.speedChip, isSelected && styles.speedChipSelected]}
-                      accessibilityLabel={`Velocidad ${spd}x`}
-                    >
-                      <Text style={[styles.speedChipText, isSelected && styles.speedChipTextSelected]}>
-                        {spd}x
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+              <AudioSpeedPill compact />
             </View>
 
             {/* En modo inverso clásico, mostrar la pista contextual en español */}

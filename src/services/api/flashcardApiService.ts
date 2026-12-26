@@ -191,6 +191,7 @@ class FlashcardApiService {
       mazo_front_mode: res?.mazo_front_mode || 'ENGLISH_IMAGE',
       mazo_minimal_mode: Boolean(res?.mazo_minimal_mode),
       career_track: res?.career_track || null,
+      counts: res?.counts,
     };
   }
 
@@ -214,11 +215,13 @@ class FlashcardApiService {
             due_cards: 0,
             vocabulary_count: 0,
             phrase_count: 0,
+            phrasal_idiom_count: 0,
             cefr_levels: [],
           });
           s.total_cards += total;
           s.vocabulary_count += vocab;
           s.phrase_count += phrase;
+          s.phrasal_idiom_count += Number(counts?.phrasal_idiom_count ?? 0);
           if (!s.cefr_levels.includes(lvl)) s.cefr_levels.push(lvl);
         }
       }
@@ -237,6 +240,7 @@ class FlashcardApiService {
     subCategories?: string[];
     customDeckId?: string;
     onlyDue?: boolean;
+    requireImage?: boolean;
     excludeIds?: string[];
   } = {}): Promise<PaginatedDueResponse & { cards: Flashcard[] }> {
     const qs = new URLSearchParams();
@@ -249,6 +253,7 @@ class FlashcardApiService {
     }
     if (params.customDeckId) qs.append('custom_deck_id', params.customDeckId);
     if (params.onlyDue !== undefined) qs.append('only_due', String(params.onlyDue));
+    if (params.requireImage !== undefined) qs.append('require_image', String(params.requireImage));
     if (params.excludeIds && params.excludeIds.length > 0) {
       qs.append('exclude_ids', params.excludeIds.join(','));
     }

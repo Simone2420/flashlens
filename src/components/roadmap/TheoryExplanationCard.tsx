@@ -18,12 +18,16 @@ import {
   Zap,
   Mic,
   MessageSquare,
+  Headphones,
+  Eye,
 } from 'lucide-react-native';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
 import { SublessonExplanation, LearningPace } from '../../types';
 import { COLORS, SPACING, SHADOWS, BORDER_RADIUS } from '../../constants/theme';
 import { roadmapApiService } from '../../services/api/roadmapApiService';
+import { useUserStore } from '../../store/useUserStore';
+import { AudioSpeedPill } from '../common/AudioSpeedPill';
 
 interface TheoryExplanationCardProps {
   explanation: SublessonExplanation;
@@ -36,6 +40,8 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
   learningPace,
   onContinue,
 }) => {
+  const audioPlaybackRate = useUserStore((s) => s.audioPlaybackRate);
+
   const handleSpeak = (text: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     Speech.stop();
@@ -46,7 +52,7 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
       .replace(/[➔•]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    Speech.speak(cleaned || text, { language: 'en-US', rate: 0.9 });
+    Speech.speak(cleaned || text, { language: 'en-US', rate: audioPlaybackRate });
   };
 
   const isIntro = explanation.placement === 'INTRO';
@@ -62,9 +68,13 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
   const pitfalls = explanation.commonPitfalls || [];
   const mainPitfall = pitfalls.length > 0 ? pitfalls[0] : null;
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
+  const [listenOnlyMode, setListenOnlyMode] = useState(false);
+  const [revealedLines, setRevealedLines] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setSavedKeys({});
+    setListenOnlyMode(false);
+    setRevealedLines({});
   }, [explanation.id, explanation.sublessonId]);
 
   const handleSavePhrase = async (key: string, en: string, es: string) => {
@@ -144,12 +154,42 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
             gap: 8,
           }}
         >
-          <Text style={{ fontSize: 10, fontWeight: '800', color: '#765A00', letterSpacing: 0.6 }}>
-            DIÁLOGO VISUAL
-          </Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <Text style={{ fontSize: 10, fontWeight: '800', color: '#765A00', letterSpacing: 0.6 }}>
+              DIÁLOGO VISUAL
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <AudioSpeedPill compact />
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  setListenOnlyMode((prev) => !prev);
+                  setRevealedLines({});
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 8,
+                  borderWidth: 1.5,
+                  borderColor: '#1C1B1B',
+                  backgroundColor: listenOnlyMode ? '#1C1B1B' : '#FFFFFF',
+                }}
+              >
+                <Headphones size={11} color={listenOnlyMode ? '#FFFFFF' : '#1C1B1B'} />
+                <Text style={{ fontSize: 10, fontWeight: '800', color: listenOnlyMode ? '#FFFFFF' : '#1C1B1B' }}>
+                  {listenOnlyMode ? 'Solo oído: ON' : 'Solo oído'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
           {explanation.visualDialogue.map((line, idx) => {
             const key = `dlg_${idx}`;
             const isRight = line.side === 'right' || idx % 2 === 1;
+            const isHidden = listenOnlyMode && !revealedLines[key];
             return (
               <View
                 key={idx}
@@ -210,8 +250,35 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
                     </TouchableOpacity>
                   </View>
                 </View>
-                <Text style={{ fontSize: 13, fontWeight: '700', color: '#1C1B1B' }}>{line.en}</Text>
-                <Text style={{ fontSize: 11, color: '#5E5E5E', marginTop: 1 }}>{line.es}</Text>
+                {isHidden ? (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setRevealedLines((prev) => ({ ...prev, [key]: true }))}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                      paddingVertical: 8,
+                      paddingHorizontal: 10,
+                      borderWidth: 1,
+                      borderStyle: 'dashed',
+                      borderColor: '#747878',
+                      borderRadius: 8,
+                      backgroundColor: 'rgba(255,255,255,0.8)',
+                    }}
+                  >
+                    <Eye size={12} color="#5E5E5E" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#5E5E5E' }}>
+                      Escucha primero · Toca para revelar
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#1C1B1B' }}>{line.en}</Text>
+                    <Text style={{ fontSize: 11, color: '#5E5E5E', marginTop: 1 }}>{line.es}</Text>
+                  </>
+                )}
               </View>
             );
           })}
@@ -232,20 +299,81 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
       {/* Enfoque Inductivo (SLOW/MEDIUM): ejemplos con audio ANTES de la fórmula */}
       {isIntro && learningPace !== 'FAST' && explanation.contrastExamples && explanation.contrastExamples.length > 0 && (
         <View style={styles.contrastSection}>
-          <Text style={styles.contrastSectionTitle}>ESCUCHA LOS EJEMPLOS PRIMERO:</Text>
-          {explanation.contrastExamples.map((ex, idx) => (
-            <View key={idx} style={styles.contrastCard}>
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => handleSpeak(ex.en)}
-                style={styles.speakPhraseBtn}
-              >
-                <Volume2 size={16} color="#0284C7" />
-                <Text style={styles.contrastEnText}>{ex.en}</Text>
-              </TouchableOpacity>
-              <Text style={styles.contrastEsText}>➔ {ex.es}</Text>
-            </View>
-          ))}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <Text style={styles.contrastSectionTitle}>ESCUCHA LOS EJEMPLOS PRIMERO:</Text>
+            {(!explanation.visualDialogue || explanation.visualDialogue.length === 0) && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <AudioSpeedPill compact />
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setListenOnlyMode((prev) => !prev);
+                    setRevealedLines({});
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 8,
+                    borderWidth: 1.5,
+                    borderColor: '#1C1B1B',
+                    backgroundColor: listenOnlyMode ? '#1C1B1B' : '#FFFFFF',
+                  }}
+                >
+                  <Headphones size={11} color={listenOnlyMode ? '#FFFFFF' : '#1C1B1B'} />
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: listenOnlyMode ? '#FFFFFF' : '#1C1B1B' }}>
+                    {listenOnlyMode ? 'Solo oído: ON' : 'Solo oído'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+          {explanation.contrastExamples.map((ex, idx) => {
+            const exKey = `ex_${idx}`;
+            const isHidden = listenOnlyMode && !revealedLines[exKey];
+            return (
+              <View key={idx} style={styles.contrastCard}>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => handleSpeak(ex.en)}
+                  style={styles.speakPhraseBtn}
+                >
+                  <Volume2 size={16} color="#0284C7" />
+                  {isHidden ? (
+                    <Text style={[styles.contrastEnText, { color: '#5E5E5E' }]}>
+                      Escuchar audio oculto
+                    </Text>
+                  ) : (
+                    <Text style={styles.contrastEnText}>{ex.en}</Text>
+                  )}
+                </TouchableOpacity>
+                {isHidden ? (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setRevealedLines((prev) => ({ ...prev, [exKey]: true }))}
+                    style={{
+                      marginTop: 6,
+                      paddingVertical: 6,
+                      borderWidth: 1,
+                      borderStyle: 'dashed',
+                      borderColor: '#747878',
+                      borderRadius: 8,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#5E5E5E' }}>
+                      Toca para revelar texto
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <Text style={styles.contrastEsText}>➔ {ex.es}</Text>
+                )}
+              </View>
+            );
+          })}
         </View>
       )}
 

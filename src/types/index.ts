@@ -431,6 +431,8 @@ export interface DailyPill {
   imageUrl?: string;
 }
 
+export type AudioPlaybackRate = 0.75 | 1 | 1.25;
+
 export interface HubSummaryResponse {
   total_cards: number;
   total_due: number;
@@ -440,6 +442,16 @@ export interface HubSummaryResponse {
   mazo_front_mode: MazoFrontMode;
   mazo_minimal_mode: boolean;
   career_track: CareerTrack | null;
+  counts?: {
+    all: number;
+    hard: number;
+    fav: number;
+    lens: number;
+    words: number;
+    phrases: number;
+    phrasal_idioms?: number;
+    verbs_with_forms?: number;
+  };
 }
 
 export interface HierarchySubcategory {
@@ -448,6 +460,7 @@ export interface HierarchySubcategory {
   due_cards: number;
   vocabulary_count: number;
   phrase_count: number;
+  phrasal_idiom_count?: number;
   cefr_levels: string[];
 }
 

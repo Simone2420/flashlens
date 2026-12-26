@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { MazoHubAndHierarchy } from '../../src/components/srs/MazoHubAndHierarchy';
+import { VerbConjugationModal } from '../../src/components/srs/VerbConjugationModal';
 import {
   Sparkles,
   Layers,
@@ -122,6 +123,8 @@ const CardThumbnail: React.FC<{ card: Flashcard }> = ({ card }) => {
 export default function HomeScreen() {
   const router = useRouter();
   const { profile, isLoggedIn, hasSeenSpotlightTour, completeSpotlightTour } = useUserStore();
+  const [conjugationCard, setConjugationCard] = useState<Flashcard | null>(null);
+  const [onlyPhrasalIdioms, setOnlyPhrasalIdioms] = useState(false);
   const roadmapNodes = useRoadmapStore(state => state.nodes);
   const {
     cards,
@@ -257,6 +260,13 @@ export default function HomeScreen() {
     () => (cards || []).filter(c => c.cardType === 'PHRASE').length,
     [cards]
   );
+  const phrasalIdiomCount = useMemo(
+    () =>
+      (cards || []).filter(
+        c => c.conceptCategory === 'PHRASAL_VERB' || c.conceptCategory === 'IDIOM_EXPRESSION'
+      ).length,
+    [cards]
+  );
   const effectiveDue = hubSummary?.total_due ?? dueCount;
   const batchLimit = hubSummary?.batch_limit ?? (profile.learningPace === 'SLOW' ? 10 : profile.learningPace === 'FAST' ? 20 : 15);
   const sessionCount = effectiveDue > 0 ? Math.min(effectiveDue, batchLimit) : Math.min(cards.length, batchLimit);
@@ -315,6 +325,15 @@ export default function HomeScreen() {
         return false;
       }
 
+      if (
+        activeCardTypeFilter === 'PHRASE' &&
+        onlyPhrasalIdioms &&
+        card.conceptCategory !== 'PHRASAL_VERB' &&
+        card.conceptCategory !== 'IDIOM_EXPRESSION'
+      ) {
+        return false;
+      }
+
       // Filtro por subcategorías
       if (selectedCategories.length > 0 && !selectedCategories.includes(card.conceptCategory)) {
         return false;
@@ -331,7 +350,7 @@ export default function HomeScreen() {
 
       return true;
     });
-  }, [cards, activeCardTypeFilter, selectedCategories, searchQuery, isFavoriteFilter]);
+  }, [cards, activeCardTypeFilter, selectedCategories, searchQuery, isFavoriteFilter, onlyPhrasalIdioms]);
 
   const handleSpeak = useCallback((text: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -699,6 +718,22 @@ export default function HomeScreen() {
 
       {/* Filtros Compactos: Favoritas + Modal de Categorías */}
       <View style={styles.compactFilterRow}>
+        {activeCardTypeFilter === 'PHRASE' && (
+          <TouchableOpacity
+            onPress={() => {
+              Haptics.selectionAsync();
+              setOnlyPhrasalIdioms((v) => !v);
+            }}
+            style={[
+              styles.subcatChip,
+              onlyPhrasalIdioms && { backgroundColor: '#FFD400', borderColor: '#1C1B1B' },
+            ]}
+          >
+            <Text style={{ fontSize: 11, fontWeight: '800', color: '#1C1B1B' }}>
+              ⚡ Phrasal/Modismos ({phrasalIdiomCount})
+            </Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           onPress={() => {
             Haptics.selectionAsync();
@@ -898,6 +933,27 @@ export default function HomeScreen() {
                 </View>
               )}
 
+              {(card.partOfSpeech === 'VERB' || hasVerbForms) && (
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => setConjugationCard(card)}
+                  style={{
+                    alignSelf: 'flex-start',
+                    marginTop: 6,
+                    paddingHorizontal: 9,
+                    paddingVertical: 4,
+                    backgroundColor: '#FFF8E1',
+                    borderWidth: 1,
+                    borderColor: '#1C1B1B',
+                    borderRadius: 7,
+                  }}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: '900', color: '#1C1B1B' }}>
+                    📐 Conjugar
+                  </Text>
+                </TouchableOpacity>
+              )}
+
               {/* Mnemotécnico o Fórmula Gramatical */}
               {card.mnemonicHint && (
                 <View style={styles.cardMnemonicBox}>
@@ -1034,6 +1090,12 @@ export default function HomeScreen() {
           </View>
         </View>
       </Modal>
+
+      <VerbConjugationModal
+        visible={Boolean(conjugationCard)}
+        card={conjugationCard}
+        onClose={() => setConjugationCard(null)}
+      />
     </View>
   );
 }

@@ -10,6 +10,7 @@ import {
   RoleCode,
   PermissionCode,
   RbacUserRole,
+  AudioPlaybackRate,
 } from '../types';
 import { widgetService } from '../services/widgetService';
 import { notificationService } from '../services/notificationService';
@@ -22,6 +23,7 @@ interface UserState {
   isOnboarded: boolean;
   isLoggedIn: boolean;
   hasSeenSpotlightTour: boolean;
+  audioPlaybackRate: AudioPlaybackRate;
   speakingPausedUntil: number | null;
   pendingCelebration: { visible: boolean; streak: number; xpEarned: number; title?: string; message?: string } | null;
 
@@ -51,6 +53,7 @@ interface UserState {
   ) => { success: boolean; alreadySecured: boolean; currentStreak: number };
   setTargetLanguage: (lang: TargetLanguage) => void;
   setLearningPace: (pace: LearningPace) => void;
+  setAudioPlaybackRate: (rate: AudioPlaybackRate) => void;
   setDiagnosedLevel: (level: CEFRLevel) => void;
   toggleNotifications: (enabled?: boolean) => Promise<{ enabled: boolean; granted: boolean; canAskAgain: boolean }>;
   completeOnboarding: () => void;
@@ -126,8 +129,11 @@ export const useUserStore = create<UserState>()(
       isOnboarded: false,
       isLoggedIn: true,
       hasSeenSpotlightTour: false,
+      audioPlaybackRate: 1,
       speakingPausedUntil: null,
       pendingCelebration: null,
+
+      setAudioPlaybackRate: (rate) => set({ audioPlaybackRate: rate }),
 
       completeSpotlightTour: () => set({ hasSeenSpotlightTour: true }),
 
