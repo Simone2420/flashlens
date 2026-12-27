@@ -324,13 +324,17 @@ export function isConjugatableVerbCard(card?: Partial<Flashcard> | null): boolea
   }
 
   const category = String(card.conceptCategory || '').toUpperCase();
-  if (NON_CONJUGATABLE_CATEGORIES.has(category)) return false;
-
+  const pos = String(card.partOfSpeech || '').toUpperCase();
   const rawTarget = (card.targetWord || '').trim();
   if (!rawTarget || /[?!]$/.test(rawTarget)) return false;
 
   const { full, particle } = splitPhrasalVerb(rawTarget);
   if (!full || FIXED_EXPRESSIONS_BLOCKLIST.has(full)) return false;
+
+  // Permitir verbos marcados como VERB aunque la IA/legacy haya guardado concept_category='GRAMMAR_RULE' (ej. "To eat")
+  if (NON_CONJUGATABLE_CATEGORIES.has(category)) {
+    if (pos !== 'VERB' || category !== 'GRAMMAR_RULE') return false;
+  }
 
   const words = full.split(/\s+/).filter(Boolean);
   if (words.length >= 4) {
@@ -341,7 +345,7 @@ export function isConjugatableVerbCard(card?: Partial<Flashcard> | null): boolea
     return words.length === 1 || isRecognizedPhrasalVerb(full);
   }
 
-  if (String(card.partOfSpeech || '').toUpperCase() === 'VERB') {
+  if (pos === 'VERB') {
     if (words.length === 1) return true;
     return Boolean(particle) && isRecognizedPhrasalVerb(full);
   }

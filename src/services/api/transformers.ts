@@ -96,6 +96,7 @@ export function transformFlashcardToBackend(card: Partial<Flashcard>): Record<st
   if (card.grammarFormula !== undefined) payload.grammar_formula = card.grammarFormula;
   if (card.commonMistake !== undefined) payload.common_mistake = card.commonMistake;
   if (card.collocations !== undefined) payload.collocations = card.collocations;
+  if (card.verbForms !== undefined) payload.verb_forms = card.verbForms;
   if (card.imageUrl !== undefined) payload.image_url = card.imageUrl;
   if (card.imageSource !== undefined) payload.image_source = card.imageSource;
   if (card.audioUrl !== undefined) payload.audio_url = card.audioUrl;

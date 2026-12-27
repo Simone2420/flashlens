@@ -29,6 +29,7 @@ export interface AbstractCardResult {
   grammarFormula?: string;
   commonMistake?: string;
   collocations?: string[];
+  verbForms?: { base?: string; past?: string; participle?: string; ipa_base?: string } | null;
   visualScene?: string;
   imageUrl: string;
 }
@@ -361,7 +362,7 @@ Valid partOfSpeech values:
     try {
       const backendRes = await flashcardApiService.generateAbstractCard(
         rawInput,
-        preferredCategory || 'GRAMMAR_RULE',
+        preferredCategory || 'AUTO',
         targetCefr
       );
       if (backendRes && (backendRes.target_word || backendRes.targetWord)) {
@@ -392,6 +393,7 @@ Valid partOfSpeech values:
           grammarFormula: backendRes.grammar_formula || backendRes.grammarFormula,
           commonMistake: backendRes.common_mistake || backendRes.commonMistake,
           collocations: Array.isArray(backendRes.collocations) ? backendRes.collocations : undefined,
+          verbForms: backendRes.verb_forms || backendRes.verbForms || null,
           visualScene: backendRes.image_prompt || backendRes.visual_scene || backendRes.visualScene,
           imageUrl: suggested,
         };
@@ -527,6 +529,7 @@ Valid partOfSpeech values:
         grammarFormula: parsed.grammarFormula || undefined,
         commonMistake: parsed.commonMistake || undefined,
         collocations: Array.isArray(parsed.collocations) ? parsed.collocations : undefined,
+        verbForms: parsed.verbForms || null,
         visualScene,
         imageUrl: imgUrl,
       };

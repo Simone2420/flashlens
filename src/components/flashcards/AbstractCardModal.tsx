@@ -38,6 +38,7 @@ import { nlpLinguisticService } from '../../services/nlpLinguisticService';
 import { imageGenerationService } from '../../services/imageGenerationService';
 import { useRoadmapStore } from '../../store/useRoadmapStore';
 import { cloudAbstractLinguisticService } from '../../services/cloudAbstractLinguisticService';
+import { isConjugatableVerbCard, resolveVerbForms } from '../../services/verbConjugationEngine';
 
 interface AbstractCardModalProps {
   visible: boolean;
@@ -213,6 +214,7 @@ export const AbstractCardModal: React.FC<AbstractCardModalProps> = ({
         contextTranslation: generated.contextTranslation,
         mnemonicHint: generated.mnemonicHint,
         grammarFormula: generated.grammarFormula,
+        verbForms: generated.verbForms || null,
         imageUrl: generated.imageUrl || CATEGORY_IMAGE_MAP[generated.conceptCategory],
         imageSource: 'AI_GENERATED',
         createdVia: 'VOICE_SPANISH',
@@ -401,6 +403,14 @@ export const AbstractCardModal: React.FC<AbstractCardModalProps> = ({
       contextTranslation: generatedPreviewCard.contextTranslation,
       mnemonicHint: generatedPreviewCard.mnemonicHint,
       grammarFormula: generatedPreviewCard.grammarFormula,
+      verbForms:
+        generatedPreviewCard.verbForms ||
+        (isConjugatableVerbCard(generatedPreviewCard)
+          ? (() => {
+              const r = resolveVerbForms(generatedPreviewCard.verbForms, generatedPreviewCard.targetWord);
+              return { base: r.base, past: r.past, participle: r.participle };
+            })()
+          : null),
       imageUrl: generatedPreviewCard.imageUrl,
       imageSource: 'AI_GENERATED',
       createdVia: 'VOICE_SPANISH',
@@ -575,6 +585,36 @@ export const AbstractCardModal: React.FC<AbstractCardModalProps> = ({
                         : generatedPreviewCard.phoneticScript}
                     </Text>
                     <Text style={styles.previewTranslation}>{generatedPreviewCard.nativeTranslation}</Text>
+
+                    {isConjugatableVerbCard(generatedPreviewCard) && (() => {
+                      const vf = resolveVerbForms(generatedPreviewCard.verbForms, generatedPreviewCard.targetWord);
+                      return (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                          {[
+                            { k: 'V1', v: vf.base },
+                            { k: 'V2', v: vf.past },
+                            { k: 'V3', v: vf.participle },
+                          ].map((item) => (
+                            <Text
+                              key={item.k}
+                              style={{
+                                fontSize: 10,
+                                fontWeight: '800',
+                                color: '#1C1B1B',
+                                backgroundColor: '#FFF8E1',
+                                borderWidth: 1,
+                                borderColor: '#1C1B1B',
+                                borderRadius: 6,
+                                paddingHorizontal: 6,
+                                paddingVertical: 2,
+                              }}
+                            >
+                              {item.k}: {item.v}
+                            </Text>
+                          ))}
+                        </View>
+                      );
+                    })()}
 
                     {generatedPreviewCard.contextSentence && (
                       <View style={styles.previewSentenceBox}>
