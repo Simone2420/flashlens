@@ -21,10 +21,14 @@ export interface AbstractCardResult {
   partOfSpeech: PartOfSpeech;
   phoneticScript: string;
   facilitatedPhonetics: string;
+  definitionEn?: string;
   contextSentence: string;
   contextTranslation: string;
   mnemonicHint: string;
+  literalMeaning?: string;
   grammarFormula?: string;
+  commonMistake?: string;
+  collocations?: string[];
   visualScene?: string;
   imageUrl: string;
 }
@@ -361,20 +365,35 @@ Valid partOfSpeech values:
         targetCefr
       );
       if (backendRes && (backendRes.target_word || backendRes.targetWord)) {
+        const native =
+          backendRes.native_translation ||
+          backendRes.primary_translation ||
+          backendRes.primaryTranslation;
+        const suggested =
+          backendRes.suggested_image_url ||
+          backendRes.image_url ||
+          backendRes.imageUrl;
         parsed = {
           targetWord: backendRes.target_word || backendRes.targetWord,
-          primaryTranslation: backendRes.primary_translation || backendRes.primaryTranslation,
-          acceptedTranslations: backendRes.accepted_translations || backendRes.acceptedTranslations || [],
+          primaryTranslation: native,
+          acceptedTranslations:
+            backendRes.accepted_translations ||
+            backendRes.acceptedTranslations ||
+            (native ? [String(native).trim().toLowerCase()] : []),
           conceptCategory: backendRes.concept_category || backendRes.conceptCategory || preferredCategory || 'COLLOCATION_PHRASE',
           partOfSpeech: backendRes.part_of_speech || backendRes.partOfSpeech || 'PHRASE',
           phoneticScript: backendRes.phonetic_script || backendRes.phoneticScript,
           facilitatedPhonetics: backendRes.facilitated_phonetics || backendRes.facilitatedPhonetics,
+          definitionEn: backendRes.definition_en || backendRes.definitionEn,
           contextSentence: backendRes.context_sentence || backendRes.contextSentence,
           contextTranslation: backendRes.context_translation || backendRes.contextTranslation,
           mnemonicHint: backendRes.mnemonic_hint || backendRes.mnemonicHint,
+          literalMeaning: backendRes.literal_meaning || backendRes.literalMeaning,
           grammarFormula: backendRes.grammar_formula || backendRes.grammarFormula,
-          visualScene: backendRes.visual_scene || backendRes.visualScene,
-          imageUrl: backendRes.image_url || backendRes.imageUrl,
+          commonMistake: backendRes.common_mistake || backendRes.commonMistake,
+          collocations: Array.isArray(backendRes.collocations) ? backendRes.collocations : undefined,
+          visualScene: backendRes.image_prompt || backendRes.visual_scene || backendRes.visualScene,
+          imageUrl: suggested,
         };
       }
     } catch (e: any) {
@@ -503,7 +522,11 @@ Valid partOfSpeech values:
         contextSentence: parsed.contextSentence || `Example sentence with ${finalTarget}.`,
         contextTranslation: parsed.contextTranslation || `Oración de ejemplo con ${finalTarget}.`,
         mnemonicHint: parsed.mnemonicHint || `Asocia '${finalTarget}' visualmente para fijarlo en tu memoria.`,
+        definitionEn: parsed.definitionEn || undefined,
+        literalMeaning: parsed.literalMeaning || undefined,
         grammarFormula: parsed.grammarFormula || undefined,
+        commonMistake: parsed.commonMistake || undefined,
+        collocations: Array.isArray(parsed.collocations) ? parsed.collocations : undefined,
         visualScene,
         imageUrl: imgUrl,
       };

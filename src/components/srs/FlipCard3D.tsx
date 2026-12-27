@@ -29,6 +29,7 @@ import { useFlashcardStore } from '../../store/useFlashcardStore';
 import { useUserStore } from '../../store/useUserStore';
 import { AudioSpeedPill } from '../common/AudioSpeedPill';
 import { VerbConjugationModal } from './VerbConjugationModal';
+import { isConjugatableVerbCard } from '../../services/verbConjugationEngine';
 
 export const getCardEmoji = (card: Flashcard) => {
   const w = (card.targetWord || '').toLowerCase();
@@ -596,7 +597,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                 </View>
               )}
 
-              {(card.partOfSpeech === 'VERB' || Boolean(card.verbForms)) && (
+              {isConjugatableVerbCard(card) && (
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={() => setShowConjugationModal(true)}
@@ -635,6 +636,52 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
                 <View style={styles.grammarFormulaContainer}>
                   <Text style={styles.formulaLabel}>📐 Estructura / Regla:</Text>
                   <Text style={styles.formulaText}>{card.grammarFormula}</Text>
+                </View>
+              ) : null}
+
+              {card.literalMeaning ? (
+                <Text style={{ fontSize: 11, color: '#5E5E5E', marginTop: 4 }}>
+                  <Text style={{ fontWeight: '800', color: '#1C1B1B' }}>Literal: </Text>
+                  {card.literalMeaning}
+                </Text>
+              ) : null}
+
+              {card.commonMistake ? (
+                <View
+                  style={{
+                    marginTop: 6,
+                    padding: 8,
+                    backgroundColor: '#FEF2F2',
+                    borderLeftWidth: 3,
+                    borderLeftColor: '#EF4444',
+                    borderRadius: 6,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#991B1B' }}>
+                    ⚠️ Evita: {card.commonMistake}
+                  </Text>
+                </View>
+              ) : null}
+
+              {card.collocations && card.collocations.length > 0 ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                  {card.collocations.slice(0, 3).map((col, idx) => (
+                    <View
+                      key={idx}
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
+                        backgroundColor: '#FFFFFF',
+                        borderWidth: 1,
+                        borderColor: '#D4D4D4',
+                        borderRadius: 5,
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: '#404040' }}>
+                        {col}
+                      </Text>
+                    </View>
+                  ))}
                 </View>
               ) : null}
 

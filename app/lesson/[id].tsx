@@ -363,10 +363,21 @@ export default function LessonScreen() {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                   const rawQs = sub.questions || [];
                   const nonSpeakingQs = rawQs.filter(qItem => qItem.type !== 'SPEAKING_PRONUNCIATION');
-                  const subQs =
+                  const coreQs =
                     useUserStore.getState().isSpeakingPaused() && nonSpeakingQs.length > 0
                       ? nonSpeakingQs
                       : rawQs;
+                  const warmup = sub.warmupQuestion;
+                  const subQs =
+                    warmup && !coreQs.some(qItem => qItem.id === warmup.id)
+                      ? [
+                          {
+                            ...warmup,
+                            nodeTitle: warmup.nodeTitle || sub.bridgeFromPrevious?.title,
+                          },
+                          ...coreQs,
+                        ]
+                      : coreQs;
                   setIsTestOutMode(false);
                   setTestOutPassed(null);
                   setActiveSublesson(sub);
@@ -479,6 +490,9 @@ export default function LessonScreen() {
         <TheoryExplanationCard
           explanation={currentExplanation}
           learningPace={profile.learningPace}
+          bridgeFromPrevious={activeSublesson.bridgeFromPrevious}
+          nextNodePreview={activeSublesson.nextNodePreview}
+          personalizationTip={activeSublesson.personalizationTip}
           onContinue={() => {
             if (lessonPhase === 'THEORY' || lessonPhase === 'CHECKPOINT') {
               setLessonPhase('QUESTION');
@@ -617,6 +631,9 @@ export default function LessonScreen() {
   const currentQuestions = sessionQuestions.length > 0 ? sessionQuestions : (activeSublesson.questions || []);
   const currentQ: SublessonQuestionItem | undefined = currentQuestions[questionIdx];
   const isCurrentRetry = questionIdx >= baseQuestionCount;
+  const isWarmupQuestion = Boolean(
+    !isReviewMode && !isTestOutMode && currentQ?.nodeId && node && currentQ.nodeId !== node.id
+  );
   const introTheory = (activeSublesson.explanations || []).find(e => e.placement === 'INTRO');
 
   const hasCurrentAnswer =
@@ -680,7 +697,7 @@ export default function LessonScreen() {
     if (correct) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       addXP(10);
-    } else {
+    } else if (!isWarmupQuestion) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       if (!wrongFirstTryIds.includes(currentQ.id)) {
         setWrongFirstTryIds(prev => [...prev, currentQ.id]);
@@ -695,6 +712,8 @@ export default function LessonScreen() {
           setShowNoLivesModal(true);
         }
       }
+    } else {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     }
   };
 
@@ -926,8 +945,13 @@ export default function LessonScreen() {
           contentContainerStyle={[styles.questionContent, { paddingBottom: 110 + bottomPadding }]}
           showsVerticalScrollIndicator={false}
         >
-          {(isTestOutMode || isCurrentRetry || isReviewMode) && (
+          {(isTestOutMode || isCurrentRetry || isReviewMode || isWarmupQuestion) && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              {isWarmupQuestion && (
+                <Text style={{ backgroundColor: '#EEF2FF', color: '#3730A3', borderWidth: 1, borderColor: '#818CF8', fontSize: 10, fontWeight: '900', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
+                  🔗 CALENTAMIENTO • {currentQ.nodeTitle || 'Tema anterior'}
+                </Text>
+              )}
               {isTestOutMode && (
                 <Text style={{ backgroundColor: '#1C1B1B', color: '#E8B400', fontSize: 10, fontWeight: '900', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
                   ⚡ TEST-OUT (MÍN. 80%)

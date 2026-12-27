@@ -33,12 +33,18 @@ interface TheoryExplanationCardProps {
   explanation: SublessonExplanation;
   learningPace: LearningPace;
   onContinue: () => void;
+  bridgeFromPrevious?: { nodeId: string; title: string; summary: string } | null;
+  nextNodePreview?: { nodeId: string; title: string } | null;
+  personalizationTip?: string | null;
 }
 
 export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
   explanation,
   learningPace,
   onContinue,
+  bridgeFromPrevious,
+  nextNodePreview,
+  personalizationTip,
 }) => {
   const audioPlaybackRate = useUserStore((s) => s.audioPlaybackRate);
 
@@ -123,6 +129,47 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
 
         <Text style={styles.mainTitle}>{explanation.title}</Text>
       </View>
+
+      {isIntro && bridgeFromPrevious ? (
+        <View
+          style={{
+            marginBottom: 10,
+            padding: 12,
+            borderRadius: 14,
+            borderWidth: 1.5,
+            borderColor: '#818CF8',
+            backgroundColor: '#EEF2FF',
+          }}
+        >
+          <Text style={{ fontSize: 10, fontWeight: '900', color: '#3730A3', marginBottom: 2 }}>
+            🔗 PUENTE DESDE EL TEMA ANTERIOR
+          </Text>
+          <Text style={{ fontSize: 12, fontWeight: '800', color: '#1E1B4B' }}>
+            {bridgeFromPrevious.title}
+          </Text>
+          <Text style={{ fontSize: 11, color: '#312E81', marginTop: 2 }}>
+            {bridgeFromPrevious.summary}
+          </Text>
+        </View>
+      ) : null}
+
+      {isIntro && personalizationTip ? (
+        <View
+          style={{
+            marginBottom: 12,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: '#6EE7B7',
+            backgroundColor: '#ECFDF5',
+          }}
+        >
+          <Text style={{ fontSize: 11, fontWeight: '700', color: '#065F46' }}>
+            🎯 {personalizationTip}
+          </Text>
+        </View>
+      ) : null}
 
       {explanation.imageUrl ? (
         <View
@@ -549,6 +596,25 @@ export const TheoryExplanationCard: React.FC<TheoryExplanationCardProps> = ({
               </View>
             );
           })()}
+          {nextNodePreview ? (
+            <View
+              style={{
+                marginTop: 10,
+                padding: 12,
+                borderRadius: 14,
+                borderWidth: 1.5,
+                borderColor: '#10B981',
+                backgroundColor: '#ECFDF5',
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: '900', color: '#065F46', marginBottom: 2 }}>
+                ➡️ SIGUIENTE CONEXIÓN EN TU RUTA
+              </Text>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#064E3B' }}>
+                Esto te prepara para: {nextNodePreview.title}
+              </Text>
+            </View>
+          ) : null}
         </View>
       )}
 

@@ -14,6 +14,7 @@ import {
 import { useRouter, useFocusEffect } from 'expo-router';
 import { MazoHubAndHierarchy } from '../../src/components/srs/MazoHubAndHierarchy';
 import { VerbConjugationModal } from '../../src/components/srs/VerbConjugationModal';
+import { isConjugatableVerbCard } from '../../src/services/verbConjugationEngine';
 import {
   Sparkles,
   Layers,
@@ -933,7 +934,7 @@ export default function HomeScreen() {
                 </View>
               )}
 
-              {(card.partOfSpeech === 'VERB' || hasVerbForms) && (
+              {isConjugatableVerbCard(card) && (
                 <TouchableOpacity
                   activeOpacity={0.8}
                   onPress={() => setConjugationCard(card)}
@@ -958,6 +959,70 @@ export default function HomeScreen() {
               {card.mnemonicHint && (
                 <View style={styles.cardMnemonicBox}>
                   <Text style={styles.cardMnemonicText}>💡 {card.mnemonicHint}</Text>
+                </View>
+              )}
+
+              {(card.literalMeaning || card.grammarFormula || card.commonMistake || (card.collocations && card.collocations.length > 0)) && (
+                <View style={{ marginTop: 6, gap: 4 }}>
+                  {card.literalMeaning ? (
+                    <Text style={{ fontSize: 11, color: '#5E5E5E' }}>
+                      <Text style={{ fontWeight: '800', color: '#1C1B1B' }}>Literal: </Text>
+                      {card.literalMeaning}
+                    </Text>
+                  ) : null}
+                  {card.grammarFormula ? (
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        fontWeight: '700',
+                        color: '#1C1B1B',
+                        backgroundColor: '#F7F3F2',
+                        paddingHorizontal: 7,
+                        paddingVertical: 4,
+                        borderRadius: 6,
+                      }}
+                    >
+                      📐 {card.grammarFormula}
+                    </Text>
+                  ) : null}
+                  {card.commonMistake ? (
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        fontWeight: '700',
+                        color: '#991B1B',
+                        backgroundColor: '#FEF2F2',
+                        paddingHorizontal: 7,
+                        paddingVertical: 4,
+                        borderRadius: 6,
+                        borderLeftWidth: 2,
+                        borderLeftColor: '#EF4444',
+                      }}
+                    >
+                      ⚠️ {card.commonMistake}
+                    </Text>
+                  ) : null}
+                  {card.collocations && card.collocations.length > 0 ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+                      {card.collocations.slice(0, 2).map((col, idx) => (
+                        <View
+                          key={idx}
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 6,
+                            backgroundColor: '#FAF8F7',
+                            borderWidth: 1,
+                            borderColor: '#E0E0E0',
+                          }}
+                        >
+                          <Text style={{ fontSize: 10, color: '#5E5E5E', fontWeight: '600' }}>
+                            {col}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
               )}
 

@@ -7,8 +7,10 @@ import {
   ScrollView,
   TextInput,
   StyleSheet,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import * as Speech from 'expo-speech';
 import {
   FolderKanban,
   Sparkles,
@@ -21,6 +23,8 @@ import {
   Trash2,
   X,
   Headphones,
+  Eye,
+  Volume2,
 } from 'lucide-react-native';
 import {
   CustomDeckItem,
@@ -31,7 +35,9 @@ import {
 import { flashcardApiService } from '../../services/api/flashcardApiService';
 import { COLORS, SHADOWS } from '../../constants/theme';
 import { VerbFormsQuizModal } from './VerbFormsQuizModal';
-import { getCompleteVerbCards } from '../../services/verbConjugationEngine';
+import { getCompleteVerbCards, isConjugatableVerbCard, resolveVerbForms } from '../../services/verbConjugationEngine';
+import { AudioSpeedPill } from '../common/AudioSpeedPill';
+import { useUserStore } from '../../store/useUserStore';
 
 interface MazoHubAndHierarchyProps {
   allCards: Flashcard[];
@@ -59,6 +65,13 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
 
   const [showCustomizeModal, setShowCustomizeModal] = useState(false);
   const [showVerbQuizModal, setShowVerbQuizModal] = useState(false);
+  const [previewTarget, setPreviewTarget] = useState<{
+    title: string;
+    subtitle?: string;
+    cards: Flashcard[];
+    onStudy: () => void;
+  } | null>(null);
+  const audioPlaybackRate = useUserStore((s) => s.audioPlaybackRate);
   const [phrasalIdiomCount, setPhrasalIdiomCount] = useState(0);
   const [verbsWithFormsCount, setVerbsWithFormsCount] = useState(0);
   const [excludedCardIds, setExcludedCardIds] = useState<string[]>([]);
@@ -100,15 +113,88 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
 
   const selectedVisibleCount = useMemo(
     () =>
-      allCards.filter(
-        (c) =>
-          selectedSubs.includes(c.subCategory || c.conceptCategory || 'General') &&
-          (filterType === 'ALL' ||
-            (filterType === 'VOCABULARY' ? c.cardType !== 'PHRASE' : c.cardType === 'PHRASE')) &&
-          !excludedCardIds.includes(c.id)
-      ).length,
+      allCards.filter((c) => {
+        if (!selectedSubs.includes(c.subCategory || c.conceptCategory || 'General')) return false;
+        if (excludedCardIds.includes(c.id)) return false;
+        if (filterType === 'VOCABULARY' && c.cardType === 'PHRASE') return false;
+        if (filterType === 'PHRASE' && c.cardType !== 'PHRASE') return false;
+        if (
+          filterType === 'PHRASAL_IDIOM' &&
+          c.conceptCategory !== 'PHRASAL_VERB' &&
+          c.conceptCategory !== 'IDIOM_EXPRESSION'
+        ) {
+          return false;
+        }
+        return true;
+      }).length,
     [allCards, selectedSubs, filterType, excludedCardIds]
   );
+
+  const openSubPreview = (subName: string) => {
+    const cardsForSub = allCards.filter((c) => {
+      const sub = c.subCategory || c.conceptCategory || 'General';
+      if (sub !== subName) return false;
+      if (filterType === 'VOCABULARY' && c.cardType === 'PHRASE') return false;
+      if (filterType === 'PHRASE' && c.cardType !== 'PHRASE') return false;
+      if (
+        filterType === 'PHRASAL_IDIOM' &&
+        c.conceptCategory !== 'PHRASAL_VERB' &&
+        c.conceptCategory !== 'IDIOM_EXPRESSION'
+      ) {
+        return false;
+      }
+      return true;
+    });
+    setPreviewTarget({
+      title: subName,
+      subtitle: `${cardsForSub.length} tarjeta(s) en este tema`,
+      cards: cardsForSub,
+      onStudy: () => {
+        setPreviewTarget(null);
+        if (cardsForSub.length > 0) {
+          onStartStudyCards(cardsForSub, subName);
+        }
+      },
+    });
+  };
+
+  const openCustomDeckPreview = (deck: CustomDeckItem) => {
+    const subsSet = new Set(deck.definition.subcategories || []);
+    const exclSet = new Set(deck.definition.excluded_card_ids || []);
+    const ft = (deck.definition.filter_type || 'ALL').toUpperCase();
+    const cardsForDeck = allCards.filter((c) => {
+      const sub = c.subCategory || c.conceptCategory || 'General';
+      if (!subsSet.has(sub)) return false;
+      if (exclSet.has(c.id)) return false;
+      if ((ft === 'VOCABULARY' || ft === 'WORDS') && c.cardType === 'PHRASE') return false;
+      if (ft === 'PHRASE' && c.cardType !== 'PHRASE') return false;
+      if (
+        ft === 'PHRASAL_IDIOM' &&
+        c.conceptCategory !== 'PHRASAL_VERB' &&
+        c.conceptCategory !== 'IDIOM_EXPRESSION'
+      ) {
+        return false;
+      }
+      return true;
+    });
+    setPreviewTarget({
+      title: deck.custom_name,
+      subtitle: `${deck.definition.subcategories.join(', ')} · ${cardsForDeck.length} tarjeta(s)`,
+      cards: cardsForDeck,
+      onStudy: () => {
+        setPreviewTarget(null);
+        handleStudyCustomDeck(deck);
+      },
+    });
+  };
+
+  const getTypeBadgeLabel = (c: Flashcard) => {
+    if (c.conceptCategory === 'PHRASAL_VERB') return 'PHRASAL VERB';
+    if (c.conceptCategory === 'IDIOM_EXPRESSION') return 'MODISMO';
+    if (c.cardType === 'PHRASE') return 'FRASE';
+    if (c.cardType === 'ABSTRACT') return 'ABSTRACTO';
+    return 'PALABRA';
+  };
 
   const toggleSub = (subName: string) => {
     setSelectedSubs((prev) =>
@@ -327,11 +413,11 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
         </TouchableOpacity>
       </View>
 
-      {/* Accesos rápidos Sprint Visual 5 min y Quiz Verbos V1-V2-V3 */}
+      {/* Accesos rápidos Sprint Visual 3 min y Quiz Verbos V1-V2-V3 */}
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => router.push({ pathname: '/srs/review', params: { mode: 'SPRINT_5M' } } as any)}
+          onPress={() => router.push({ pathname: '/srs/review', params: { mode: 'SPRINT_3M' } } as any)}
           style={{
             flex: 1,
             paddingVertical: 9,
@@ -344,7 +430,7 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
           }}
         >
           <Text style={{ fontSize: 11, fontWeight: '900', color: '#1C1B1B' }}>
-            ⚡ Sprint Visual 5m
+            ⚡ Sprint Visual 3m
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -591,6 +677,30 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
                                 {sub.vocabulary_count} pal · {sub.phrase_count} fr
                               </Text>
                             </View>
+                            <TouchableOpacity
+                              activeOpacity={0.8}
+                              onPress={(e) => {
+                                e.stopPropagation?.();
+                                openSubPreview(sub.name);
+                              }}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 3,
+                                paddingHorizontal: 7,
+                                paddingVertical: 4,
+                                borderRadius: 8,
+                                borderWidth: 1,
+                                borderColor: '#D4D4D4',
+                                backgroundColor: '#F7F3F2',
+                                marginRight: 5,
+                              }}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Ver vocabulario de ${sub.name}`}
+                            >
+                              <Eye size={11} color="#1C1B1B" />
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: '#1C1B1B' }}>Ver</Text>
+                            </TouchableOpacity>
                             <View
                               style={[
                                 styles.subCountBadge,
@@ -713,6 +823,26 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
                   </View>
                   <TouchableOpacity
                     activeOpacity={0.85}
+                    onPress={() => openCustomDeckPreview(deck)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 3,
+                      paddingHorizontal: 8,
+                      paddingVertical: 7,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: '#D4D4D4',
+                      backgroundColor: '#F7F3F2',
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ver tarjetas de ${deck.custom_name}`}
+                  >
+                    <Eye size={12} color="#1C1B1B" />
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#1C1B1B' }}>Ver</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
                     disabled={loadingBatch}
                     onPress={() => handleStudyCustomDeck(deck)}
                     style={styles.deckStudyBtn}
@@ -830,6 +960,169 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
                 style={styles.modalDoneBtn}
               >
                 <Text style={styles.modalDoneBtnText}>Listo</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={Boolean(previewTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewTarget(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <Text style={styles.modalTitle} numberOfLines={1}>
+                  {previewTarget?.title || 'Vista previa'}
+                </Text>
+                {previewTarget?.subtitle ? (
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#765A00' }} numberOfLines={1}>
+                    {previewTarget.subtitle}
+                  </Text>
+                ) : null}
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <AudioSpeedPill compact />
+                <TouchableOpacity
+                  onPress={() => setPreviewTarget(null)}
+                  style={styles.modalCloseBtn}
+                >
+                  <X size={16} color="#5E5E5E" />
+                </TouchableOpacity>
+              </View>
+            </View>
+            <ScrollView style={{ padding: 12 }} showsVerticalScrollIndicator={false}>
+              {(previewTarget?.cards || []).length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyText}>
+                    No hay tarjetas cargadas en este tema con el filtro actual.
+                  </Text>
+                </View>
+              ) : (
+                (previewTarget?.cards || []).map((c) => {
+                  const thumb = c.customLocalImageUrl || c.imageUrl;
+                  const showVf = isConjugatableVerbCard(c);
+                  const resolvedVf = showVf ? resolveVerbForms(c.verbForms, c.targetWord) : null;
+                  return (
+                    <View
+                      key={c.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: 10,
+                        marginBottom: 8,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: '#E0E0E0',
+                        backgroundColor: '#FFFFFF',
+                      }}
+                    >
+                      {thumb ? (
+                        <Image
+                          source={{ uri: thumb }}
+                          style={{ width: 52, height: 52, borderRadius: 10, backgroundColor: '#F1EDEC' }}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View
+                          style={{
+                            width: 52,
+                            height: 52,
+                            borderRadius: 10,
+                            backgroundColor: '#F1EDEC',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Text style={{ fontSize: 18 }}>💬</Text>
+                        </View>
+                      )}
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', gap: 4, marginBottom: 2 }}>
+                          <Text
+                            style={{
+                              fontSize: 9,
+                              fontWeight: '900',
+                              color: '#765A00',
+                              backgroundColor: '#FFF8E1',
+                              paddingHorizontal: 5,
+                              paddingVertical: 1,
+                              borderRadius: 4,
+                            }}
+                          >
+                            {getTypeBadgeLabel(c)}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 9,
+                              fontWeight: '900',
+                              color: '#5E5E5E',
+                              backgroundColor: '#F1EDEC',
+                              paddingHorizontal: 5,
+                              paddingVertical: 1,
+                              borderRadius: 4,
+                            }}
+                          >
+                            {c.cefrLevel || 'A1'}
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 13, fontWeight: '900', color: '#1C1B1B' }}>
+                          {c.targetWord}
+                        </Text>
+                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#5E5E5E' }}>
+                          {c.primaryTranslation || c.nativeTranslation}
+                        </Text>
+                        {resolvedVf ? (
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: '#765A00', marginTop: 2 }}>
+                            V1: {resolvedVf.base} · V2: {resolvedVf.past} · V3: {resolvedVf.participle}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          Speech.stop();
+                          Speech.speak(c.targetWord, { language: 'en-US', rate: audioPlaybackRate });
+                        }}
+                        style={{
+                          padding: 8,
+                          borderRadius: 10,
+                          backgroundColor: '#FFF8E1',
+                          borderWidth: 1,
+                          borderColor: '#1C1B1B',
+                        }}
+                      >
+                        <Volume2 size={15} color="#1C1B1B" />
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+            <View style={[styles.modalFooter, { flexDirection: 'row', gap: 8 }]}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setPreviewTarget(null)}
+                style={[styles.barBtnWhite, { flex: 1, justifyContent: 'center', paddingVertical: 10 }]}
+              >
+                <Text style={styles.barBtnText}>Cerrar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                disabled={(previewTarget?.cards || []).length === 0}
+                onPress={() => previewTarget?.onStudy()}
+                style={[
+                  styles.modalDoneBtn,
+                  { flex: 2, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },
+                ]}
+              >
+                <Play size={13} color="#1C1B1B" fill="#1C1B1B" />
+                <Text style={styles.modalDoneBtnText}>Estudiar este tema</Text>
               </TouchableOpacity>
             </View>
           </View>

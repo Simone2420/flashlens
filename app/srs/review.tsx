@@ -21,9 +21,10 @@ import { Badge } from '../../src/components/common/Badge';
 import { ProgressBar } from '../../src/components/common/ProgressBar';
 import { flashcardApiService } from '../../src/services/api/flashcardApiService';
 
-type ReviewRouteMode = 'DUE' | 'HARD' | 'FAVORITES' | 'ALL' | 'CUSTOM' | 'SPRINT_5M';
+type ReviewRouteMode = 'DUE' | 'HARD' | 'FAVORITES' | 'ALL' | 'CUSTOM' | 'SPRINT_3M' | 'SPRINT_5M';
 
-const SPRINT_DURATION_SECONDS = 300;
+const SPRINT_DURATION_SECONDS = 180;
+const isSprintMode = (m?: string) => m === 'SPRINT_3M' || m === 'SPRINT_5M';
 
 function shuffleIds(list: string[]): string[] {
   const arr = [...list];
@@ -81,7 +82,7 @@ export default function SRSReviewScreen() {
       if (matched.length > 0) return matched;
     }
 
-    if (targetMode === 'SPRINT_5M') {
+    if (isSprintMode(targetMode)) {
       const withImg = cards.filter((c) => Boolean((c.customLocalImageUrl || c.imageUrl || '').trim()));
       const priority = withImg.filter((c) => c.cardType === 'VOCABULARY' || c.createdVia === 'CAMERA').map((c) => c.id);
       const rest = withImg.filter((c) => !(c.cardType === 'VOCABULARY' || c.createdVia === 'CAMERA')).map((c) => c.id);
@@ -126,8 +127,8 @@ export default function SRSReviewScreen() {
     modeTitle = 'VOCABULARIO DIFÍCIL';
   } else if (activeMode === 'ALL') {
     modeTitle = 'TODO EL MAZO';
-  } else if (activeMode === 'SPRINT_5M') {
-    modeTitle = '⚡ SPRINT VISUAL 5 MIN';
+  } else if (isSprintMode(activeMode)) {
+    modeTitle = '⚡ SPRINT VISUAL 3 MIN';
   } else if (activeMode === 'CUSTOM') {
     modeTitle = 'SESIÓN PERSONALIZADA';
   } else {
@@ -141,8 +142,8 @@ export default function SRSReviewScreen() {
     emptyStateMsg = 'No tienes palabras marcadas como difíciles actualmente.';
   } else if (activeMode === 'ALL') {
     emptyStateMsg = 'Tu mazo de flashcards está vacío actualmente.';
-  } else if (activeMode === 'SPRINT_5M') {
-    modeTitle = '⚡ SPRINT VISUAL 5 MIN';
+  } else if (isSprintMode(activeMode)) {
+    modeTitle = '⚡ SPRINT VISUAL 3 MIN';
   } else if (activeMode === 'CUSTOM') {
     emptyStateMsg = 'No se encontraron tarjetas para esta selección.';
   } else {
@@ -218,7 +219,7 @@ export default function SRSReviewScreen() {
         return;
       }
     }
-    if (mode === 'SPRINT_5M') {
+    if (isSprintMode(mode)) {
       const withImg = cards.filter((c) => Boolean((c.customLocalImageUrl || c.imageUrl || '').trim()));
       const priority = withImg.filter((c) => c.cardType === 'VOCABULARY' || c.createdVia === 'CAMERA').map((c) => c.id);
       const rest = withImg.filter((c) => !(c.cardType === 'VOCABULARY' || c.createdVia === 'CAMERA')).map((c) => c.id);
@@ -251,7 +252,7 @@ export default function SRSReviewScreen() {
   const [sprintStats, setSprintStats] = useState({ reviewed: 0, goodOrEasy: 0, streak: 0, maxStreak: 0 });
 
   useEffect(() => {
-    if (activeMode !== 'SPRINT_5M') return;
+    if (!isSprintMode(activeMode)) return;
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') setSprintPaused(true);
     });
@@ -259,7 +260,7 @@ export default function SRSReviewScreen() {
   }, [activeMode]);
 
   useEffect(() => {
-    if (activeMode !== 'SPRINT_5M' || sessionCompleted || sprintPaused || reviewDeck.length === 0) return;
+    if (!isSprintMode(activeMode) || sessionCompleted || sprintPaused || reviewDeck.length === 0) return;
     const timer = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -275,7 +276,7 @@ export default function SRSReviewScreen() {
   }, [activeMode, sessionCompleted, sprintPaused, reviewDeck.length, registerDailyActivity]);
 
   const handleRestartSprint = () => {
-    setSessionDeckIds(resolveDeckIdsFromParams('SPRINT_5M'));
+    setSessionDeckIds(resolveDeckIdsFromParams('SPRINT_3M'));
     setCurrentIndex(0);
     setRatedCount(0);
     setSessionCompleted(false);
@@ -296,7 +297,7 @@ export default function SRSReviewScreen() {
     setRatedCount((prev) => prev + 1);
     addXP(15); // +15 XP por cada tarjeta repasada
 
-    if (activeMode === 'SPRINT_5M') {
+    if (isSprintMode(activeMode)) {
       const isGood = rating === 'GOOD' || rating === 'EASY';
       setSprintStats((prev) => {
         const nextStreak = isGood ? prev.streak + 1 : 0;
@@ -415,7 +416,7 @@ export default function SRSReviewScreen() {
               <VolumeX size={15} color={COLORS.onSurfaceVariant} />
             )}
           </TouchableOpacity>
-          {activeMode === 'SPRINT_5M' ? (
+          {isSprintMode(activeMode) ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <View
                 style={[
@@ -460,7 +461,7 @@ export default function SRSReviewScreen() {
 
       <ProgressBar
         progress={
-          activeMode === 'SPRINT_5M'
+          isSprintMode(activeMode)
             ? (SPRINT_DURATION_SECONDS - secondsLeft) / SPRINT_DURATION_SECONDS
             : reviewDeck.length === 0 || sessionCompleted
             ? 1
@@ -503,7 +504,7 @@ export default function SRSReviewScreen() {
         /* PANTALLA DE SESIÓN SRS COMPLETADA */
         <View style={[styles.completedContainer, { paddingBottom: bottomPadding }]}>
           <View style={styles.trophyBox}>
-            {activeMode === 'SPRINT_5M' ? (
+            {isSprintMode(activeMode) ? (
               <Zap size={44} color="#1C1B1B" />
             ) : (
               <Trophy size={44} color="#1C1B1B" />
@@ -512,7 +513,7 @@ export default function SRSReviewScreen() {
 
           <Badge
             label={
-              activeMode === 'SPRINT_5M'
+              isSprintMode(activeMode)
                 ? 'SPRINT VISUAL COMPLETADO'
                 : activeMode === 'FAVORITES'
                 ? 'FAVORITAS AFIANZADAS'
@@ -526,14 +527,14 @@ export default function SRSReviewScreen() {
             style={{ alignSelf: 'center', marginBottom: 10 }}
           />
           <Text style={styles.completedTitle}>
-            {activeMode === 'SPRINT_5M' ? '¡Sprint Finalizado!' : '¡Bloque Completado!'}
+            {isSprintMode(activeMode) ? '¡Sprint Finalizado!' : '¡Bloque Completado!'}
           </Text>
-          {activeMode === 'SPRINT_5M' && (
+          {isSprintMode(activeMode) && (
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12, width: '100%' }}>
               <View style={{ flex: 1, padding: 8, borderWidth: 1.5, borderColor: '#1C1B1B', borderRadius: 10, alignItems: 'center', backgroundColor: '#FFFFFF' }}>
                 <Text style={{ fontSize: 9, fontWeight: '800', color: '#5E5E5E' }}>RITMO</Text>
                 <Text style={{ fontSize: 14, fontWeight: '900', color: '#1C1B1B' }}>
-                  {(sprintStats.reviewed / 5).toFixed(1)}/min
+                  {(sprintStats.reviewed / 3).toFixed(1)}/min
                 </Text>
               </View>
               <View style={{ flex: 1, padding: 8, borderWidth: 1.5, borderColor: '#1C1B1B', borderRadius: 10, alignItems: 'center', backgroundColor: '#FFFFFF' }}>
@@ -563,9 +564,9 @@ export default function SRSReviewScreen() {
             <Text style={styles.xpValue}>+{ratedCount * 15} XP</Text>
           </View>
 
-          {activeMode === 'SPRINT_5M' && (
+          {isSprintMode(activeMode) && (
             <Button
-              title="⚡ OTRO SPRINT 5 MIN"
+              title="⚡ OTRO SPRINT 3 MIN"
               onPress={handleRestartSprint}
               variant="accent"
               size="lg"
@@ -603,8 +604,8 @@ export default function SRSReviewScreen() {
               key={`${currentCard.id}-${currentIndex}`}
               card={currentCard}
               onRate={handleRate}
-              autoPlayAudio={activeMode === 'SPRINT_5M' ? false : autoPlayEnabled}
-              forcedFrontMode={activeMode === 'SPRINT_5M' ? 'IMAGE_ONLY' : undefined}
+              autoPlayAudio={isSprintMode(activeMode) ? false : autoPlayEnabled}
+              forcedFrontMode={isSprintMode(activeMode) ? 'IMAGE_ONLY' : undefined}
             />
           )}
         </ScrollView>

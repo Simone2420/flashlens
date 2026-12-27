@@ -198,6 +198,7 @@ export interface Flashcard {
   partOfSpeech: PartOfSpeech;
   conceptCategory: ConceptCategory;
   phoneticScript: string;
+  definitionEn?: string;
   contextSentence: string;
   contextTranslation?: string;
   mnemonicHint?: string;
@@ -332,6 +333,17 @@ export interface Sublesson {
   score: number;
   explanations?: SublessonExplanation[];
   questions: SublessonQuestionItem[];
+  bridgeFromPrevious?: {
+    nodeId: string;
+    title: string;
+    summary: string;
+  } | null;
+  nextNodePreview?: {
+    nodeId: string;
+    title: string;
+  } | null;
+  personalizationTip?: string | null;
+  warmupQuestion?: SublessonQuestionItem | null;
 }
 
 export interface RoadmapNode {
@@ -346,6 +358,7 @@ export interface RoadmapNode {
   starsEarned: number; // 0 to 3
   completionSource?: string;
   prerequisites: string[];
+  previousNodeTitles?: string[];
   totalSublessons: number;
   completedSublessons: number;
   pendingMistakesCount?: number;

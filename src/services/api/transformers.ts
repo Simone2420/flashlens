@@ -44,6 +44,7 @@ export function transformFlashcardFromBackend(raw: any): Flashcard {
     })(),
     contextSentence: raw.context_sentence || '',
     contextTranslation: raw.context_translation || undefined,
+    definitionEn: raw.definition_en || raw.definitionEn || undefined,
     mnemonicHint: raw.mnemonic_hint || undefined,
     literalMeaning: raw.literal_meaning || undefined,
     grammarFormula: raw.grammar_formula || undefined,
@@ -87,6 +88,7 @@ export function transformFlashcardToBackend(card: Partial<Flashcard>): Record<st
   if (card.partOfSpeech !== undefined) payload.part_of_speech = card.partOfSpeech;
   if (card.conceptCategory !== undefined) payload.concept_category = card.conceptCategory;
   if (card.phoneticScript !== undefined) payload.phonetic_script = card.phoneticScript;
+  if (card.definitionEn !== undefined) payload.definition_en = card.definitionEn;
   if (card.contextSentence !== undefined) payload.context_sentence = card.contextSentence;
   if (card.contextTranslation !== undefined) payload.context_translation = card.contextTranslation;
   if (card.mnemonicHint !== undefined) payload.mnemonic_hint = card.mnemonicHint;
@@ -192,6 +194,9 @@ export function transformRoadmapNodeFromBackend(raw: any): RoadmapNode {
     starsEarned: Number(raw.stars_earned ?? 0),
     completionSource: raw.completion_source || undefined,
     prerequisites: Array.isArray(raw.prerequisites) ? raw.prerequisites : [],
+    previousNodeTitles: Array.isArray(raw.previous_node_titles)
+      ? raw.previous_node_titles.map(String)
+      : undefined,
     totalSublessons: Number(raw.total_sublessons ?? 0),
     completedSublessons: Number(raw.completed_sublessons ?? 0),
     pendingMistakesCount: Number(raw.pending_mistakes_count ?? 0),
@@ -263,5 +268,20 @@ export function transformSublessonFromBackend(raw: any): Sublesson {
     questions: Array.isArray(raw.questions)
       ? raw.questions.map(transformQuestionFromBackend)
       : [],
+    bridgeFromPrevious: raw.bridge_from_previous
+      ? {
+          nodeId: String(raw.bridge_from_previous.node_id || ''),
+          title: String(raw.bridge_from_previous.title || ''),
+          summary: String(raw.bridge_from_previous.summary || ''),
+        }
+      : null,
+    nextNodePreview: raw.next_node_preview
+      ? {
+          nodeId: String(raw.next_node_preview.node_id || ''),
+          title: String(raw.next_node_preview.title || ''),
+        }
+      : null,
+    personalizationTip: raw.personalization_tip || null,
+    warmupQuestion: raw.warmup_question ? transformQuestionFromBackend(raw.warmup_question) : null,
   };
 }
