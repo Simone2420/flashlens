@@ -24,6 +24,7 @@ interface CareerProfilingModalProps {
     career_track: CareerTrack;
     goal: string;
     learning_pace: LearningPace;
+    previous_track_cards_action?: 'KEEP' | 'PAUSE';
   }) => Promise<void>;
 }
 
@@ -68,8 +69,15 @@ export const CareerProfilingModal: React.FC<CareerProfilingModalProps> = ({
   const [careerTrack, setCareerTrack] = useState<CareerTrack>(initialCareerTrack || 'GENERAL');
   const [goal, setGoal] = useState(initialGoal || 'Trabajo / Prácticas');
   const [pace, setPace] = useState<LearningPace>(initialPace);
+  const [previousTrackAction, setPreviousTrackAction] = useState<'KEEP' | 'PAUSE'>('KEEP');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const isSwitchingFromCareer = Boolean(
+    initialCareerTrack && initialCareerTrack !== 'GENERAL' && careerTrack !== initialCareerTrack
+  );
+  const previousTrackLabel =
+    CAREER_TRACKS.find((t) => t.id === initialCareerTrack)?.label || initialCareerTrack || '';
 
   useEffect(() => {
     if (visible) {
@@ -77,6 +85,7 @@ export const CareerProfilingModal: React.FC<CareerProfilingModalProps> = ({
       setCareerTrack(initialCareerTrack || 'GENERAL');
       setGoal(initialGoal || 'Trabajo / Prácticas');
       setPace(initialPace || 'MEDIUM');
+      setPreviousTrackAction('KEEP');
       setErrorMsg(null);
     }
   }, [visible, initialStage, initialCareerTrack, initialGoal, initialPace]);
@@ -90,6 +99,7 @@ export const CareerProfilingModal: React.FC<CareerProfilingModalProps> = ({
         career_track: careerTrack,
         goal,
         learning_pace: pace,
+        previous_track_cards_action: isSwitchingFromCareer ? previousTrackAction : 'KEEP',
       });
       onClose();
     } catch (err: any) {
@@ -144,7 +154,7 @@ export const CareerProfilingModal: React.FC<CareerProfilingModalProps> = ({
               })}
             </View>
 
-            <Text style={styles.sectionLabel}>2. Área / Carrera</Text>
+            <Text style={styles.sectionLabel}>2. Área / Carrera (12 tarjetas, preámbulo y postámbulo A2 → B1)</Text>
             {CAREER_TRACKS.map((t) => {
               const active = careerTrack === t.id;
               return (
@@ -171,6 +181,63 @@ export const CareerProfilingModal: React.FC<CareerProfilingModalProps> = ({
                 </TouchableOpacity>
               );
             })}
+
+            {isSwitchingFromCareer && (
+              <View
+                style={{
+                  marginTop: 8,
+                  padding: 12,
+                  borderRadius: 14,
+                  borderWidth: 1.5,
+                  borderColor: '#1C1B1B',
+                  backgroundColor: '#FFF8E1',
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#1C1B1B', marginBottom: 8 }}>
+                  ¿Qué hacemos con las tarjetas semilla de {previousTrackLabel}?
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setPreviousTrackAction('KEEP')}
+                    style={{
+                      flex: 1,
+                      padding: 10,
+                      borderRadius: 10,
+                      borderWidth: 1.5,
+                      borderColor: '#1C1B1B',
+                      backgroundColor: previousTrackAction === 'KEEP' ? '#FFD400' : '#FFFFFF',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#1C1B1B' }}>
+                      Conservar activas
+                    </Text>
+                    <Text style={{ fontSize: 10, color: '#4B5563', marginTop: 2 }}>
+                      Siguen en SM-2 junto con la nueva área.
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setPreviousTrackAction('PAUSE')}
+                    style={{
+                      flex: 1,
+                      padding: 10,
+                      borderRadius: 10,
+                      borderWidth: 1.5,
+                      borderColor: '#1C1B1B',
+                      backgroundColor: previousTrackAction === 'PAUSE' ? '#FFD400' : '#FFFFFF',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#1C1B1B' }}>
+                      Pausar en SM-2
+                    </Text>
+                    <Text style={{ fontSize: 10, color: '#4B5563', marginTop: 2 }}>
+                      No se borran y vuelven si regresas.
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
 
             <Text style={styles.sectionLabel}>3. Objetivo principal</Text>
             <View style={styles.grid}>

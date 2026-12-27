@@ -83,13 +83,22 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
     node.nodeType === 'CAREER_PREAMBLE' ||
     node.id.startsWith('preamble_') ||
     node.id.startsWith('a2_preamble_');
+  const isPostamble =
+    node.nodeType === 'CAREER_POSTAMBLE' || node.id.startsWith('postamble_');
   const isSpecialist =
     !isPreamble &&
+    !isPostamble &&
     (Boolean(node.hasSpecialistSublesson) ||
       ['a2_node_11', 'a2_node_16', 'a2_node_17'].includes(node.id));
+  const hasPendingSpecialist = Boolean(node.hasPendingSpecialistSublesson);
 
   const total = node.totalSublessons || 5;
-  const completed = node.completedSublessons || (isCompleted ? total : 0);
+  const completed =
+    node.completedSublessons !== undefined
+      ? node.completedSublessons
+      : isCompleted && !hasPendingSpecialist
+      ? total
+      : 0;
   const progressRatio = total > 0 ? Math.min(completed / total, 1) : 0;
 
   // Parámetros de geometría SVG para el sector de corona circular
@@ -138,7 +147,17 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke={isLocked ? '#EAEAEA' : isCompleted ? '#FFD54F' : '#FFF3C4'}
+            stroke={
+              isPostamble
+                ? isLocked
+                  ? '#C7D2FE'
+                  : '#A5B4FC'
+                : isLocked
+                ? '#EAEAEA'
+                : isCompleted
+                ? '#FFD54F'
+                : '#FFF3C4'
+            }
             strokeWidth={3.5}
             fill="none"
           />
@@ -148,7 +167,7 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
               cx={size / 2}
               cy={size / 2}
               r={radius}
-              stroke={isCompleted ? '#765A00' : '#E8B400'}
+              stroke={isPostamble ? '#3730A3' : isCompleted ? '#765A00' : '#E8B400'}
               strokeWidth={3.5}
               fill="none"
               strokeDasharray={circumference}
@@ -167,7 +186,8 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
             isActive && styles.innerActive,
             isCompleted && styles.innerCompleted,
             isPreamble && !isLocked && styles.innerPreamble,
-            isLocked && styles.innerLocked,
+            isPostamble && styles.innerPostamble,
+            isLocked && !isPostamble && styles.innerLocked,
           ]}
         >
           {isLocked ? (
@@ -222,20 +242,51 @@ export const RoadmapNodeItem: React.FC<RoadmapNodeItemProps> = ({
         >
           {node.title}
         </Text>
-        {isSpecialist && (
+        {isPostamble && (
+          <View
+            style={{
+              marginTop: 4,
+              paddingHorizontal: 6,
+              paddingVertical: 2,
+              backgroundColor: '#3730A3',
+              borderRadius: 999,
+            }}
+          >
+            <Text style={{ fontSize: 7.5, fontWeight: '900', color: '#FFFFFF' }}>
+              OBLIGATORIO B1
+            </Text>
+          </View>
+        )}
+        {hasPendingSpecialist ? (
           <View
             style={{
               marginTop: 4,
               paddingHorizontal: 7,
               paddingVertical: 2,
-              backgroundColor: '#F0FDF4',
+              backgroundColor: '#FEF3C7',
               borderWidth: 1,
-              borderColor: '#86EFAC',
+              borderColor: '#D97706',
               borderRadius: 999,
             }}
           >
-            <Text style={{ fontSize: 8, fontWeight: '800', color: '#166534' }}>🎯 Área</Text>
+            <Text style={{ fontSize: 8, fontWeight: '800', color: '#92400E' }}>+ Especialista</Text>
           </View>
+        ) : (
+          isSpecialist && (
+            <View
+              style={{
+                marginTop: 4,
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                backgroundColor: '#F0FDF4',
+                borderWidth: 1,
+                borderColor: '#86EFAC',
+                borderRadius: 999,
+              }}
+            >
+              <Text style={{ fontSize: 8, fontWeight: '800', color: '#166534' }}>🎯 Área</Text>
+            </View>
+          )
         )}
       </View>
     </View>
@@ -279,6 +330,10 @@ const styles = StyleSheet.create({
   innerPreamble: {
     backgroundColor: '#ECFDF5',
     borderColor: '#16A34A',
+  },
+  innerPostamble: {
+    backgroundColor: '#E0E7FF',
+    borderColor: '#3730A3',
   },
   innerCompleted: {
     backgroundColor: '#FFEB80',

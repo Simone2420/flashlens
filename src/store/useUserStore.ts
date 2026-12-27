@@ -82,6 +82,7 @@ interface UserState {
     learning_pace?: string;
     mazo_front_mode?: string;
     mazo_minimal_mode?: boolean;
+    previous_track_cards_action?: 'KEEP' | 'PAUSE';
   }) => Promise<void>;
 }
 

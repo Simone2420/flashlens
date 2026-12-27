@@ -201,9 +201,11 @@ export function transformRoadmapNodeFromBackend(raw: any): RoadmapNode {
     totalSublessons: Number(raw.total_sublessons ?? 0),
     completedSublessons: Number(raw.completed_sublessons ?? 0),
     pendingMistakesCount: Number(raw.pending_mistakes_count ?? 0),
-    nodeType: (raw.node_type as 'CORE' | 'CAREER_PREAMBLE') || 'CORE',
+    nodeType: (raw.node_type as 'CORE' | 'CAREER_PREAMBLE' | 'CAREER_POSTAMBLE') || 'CORE',
     careerTrack: (raw.career_track as CareerTrack) || null,
     hasSpecialistSublesson: Boolean(raw.has_specialist_sublesson),
+    hasPendingSpecialistSublesson: Boolean(raw.has_pending_specialist_sublesson),
+    isRequiredForNextLevel: Boolean(raw.is_required_for_next_level),
     sublessons: Array.isArray(raw.sublessons)
       ? raw.sublessons.map(transformSublessonFromBackend)
       : undefined,
@@ -284,5 +286,7 @@ export function transformSublessonFromBackend(raw: any): Sublesson {
       : null,
     personalizationTip: raw.personalization_tip || null,
     warmupQuestion: raw.warmup_question ? transformQuestionFromBackend(raw.warmup_question) : null,
+    postambleMode: (raw.postamble_mode as 'CATCHUP' | 'CAPSTONE') || null,
+    skippedNodesCount: Number(raw.skipped_nodes_count ?? 0),
   };
 }

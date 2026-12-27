@@ -344,6 +344,8 @@ export interface Sublesson {
   } | null;
   personalizationTip?: string | null;
   warmupQuestion?: SublessonQuestionItem | null;
+  postambleMode?: 'CATCHUP' | 'CAPSTONE' | null;
+  skippedNodesCount?: number;
 }
 
 export interface RoadmapNode {
@@ -362,9 +364,11 @@ export interface RoadmapNode {
   totalSublessons: number;
   completedSublessons: number;
   pendingMistakesCount?: number;
-  nodeType?: 'CORE' | 'CAREER_PREAMBLE';
+  nodeType?: 'CORE' | 'CAREER_PREAMBLE' | 'CAREER_POSTAMBLE';
   careerTrack?: CareerTrack | null;
   hasSpecialistSublesson?: boolean;
+  hasPendingSpecialistSublesson?: boolean;
+  isRequiredForNextLevel?: boolean;
   sublessons?: Sublesson[];
 }
 

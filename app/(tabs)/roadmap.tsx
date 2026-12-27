@@ -637,6 +637,83 @@ export default function RoadmapScreen() {
             )}
           </View>
 
+          {/* ========================================================
+              POSTÁMBULO OBLIGATORIO A2 → B1 (Incluye General)
+             ======================================================== */}
+          {(() => {
+            const postambleNodes = nodes.filter(
+              (n) => n.nodeType === 'CAREER_POSTAMBLE' || n.id.startsWith('postamble_')
+            );
+            if (postambleNodes.length === 0) return null;
+            const isGeneral = (profile.careerTrack || 'GENERAL') === 'GENERAL';
+            return (
+              <>
+                <View style={styles.connectorBlock}>
+                  <Svg width={treeWidth} height={28}>
+                    <Line
+                      x1={col2X}
+                      y1={0}
+                      x2={col2X}
+                      y2={28}
+                      stroke={postambleNodes[0].status === 'COMPLETED' ? '#16A34A' : '#3730A3'}
+                      strokeWidth={3}
+                      strokeDasharray={postambleNodes[0].status === 'LOCKED' ? '4,4' : undefined}
+                    />
+                  </Svg>
+                </View>
+                <View
+                  style={{
+                    width: '100%',
+                    backgroundColor: '#EEF2FF',
+                    borderWidth: 2,
+                    borderColor: '#3730A3',
+                    borderRadius: 20,
+                    padding: 14,
+                    marginBottom: 16,
+                    alignItems: 'center',
+                  }}
+                >
+                  <View
+                    style={{
+                      backgroundColor: '#3730A3',
+                      paddingHorizontal: 10,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                      marginBottom: 6,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.4 }}>
+                      OBLIGATORIO PARA B1 • TEST-OUT ≥80%
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 13, fontWeight: '900', color: '#1E1B4B', textAlign: 'center' }}>
+                    {isGeneral
+                      ? 'Reto Puente A2 → B1 (General)'
+                      : `Postámbulo A2 → B1 (${profile.careerTrack})`}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      color: '#312E81',
+                      textAlign: 'center',
+                      marginTop: 4,
+                      marginBottom: 10,
+                    }}
+                  >
+                    {isGeneral
+                      ? 'Consolida vocabulario clave, irregulares y conectores antes de desbloquear el futuro B1.'
+                      : 'Consolida en tu área las bases omitidas en diagnóstico o Test-Out. El Preámbulo (arriba) apoya A1→A2; este Postámbulo abre B1.'}
+                  </Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
+                    {postambleNodes.map((pNode) => (
+                      <RoadmapNodeItem key={pNode.id} node={pNode} isCheckpoint onPress={handleSelectNode} />
+                    ))}
+                  </View>
+                </View>
+              </>
+            );
+          })()}
+
           <View style={{ height: 60 }} />
         </View>
       </ScrollView>

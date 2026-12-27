@@ -249,7 +249,14 @@ export default function LessonScreen() {
             <X size={20} color="#5E5E5E" />
           </TouchableOpacity>
           <View style={styles.headerTitleBox}>
-            <Text style={styles.nodeCategoryTag}>{node.category} • {node.cefrLevel}</Text>
+            <Text style={styles.nodeCategoryTag}>
+              {node.category === 'CAREER_PREAMBLE'
+                ? 'PREÁMBULO DE CARRERA'
+                : node.category === 'CAREER_POSTAMBLE'
+                ? 'POSTÁMBULO A2 → B1 (OBLIGATORIO)'
+                : node.category}{' '}
+              • {node.cefrLevel}
+            </Text>
             <Text style={styles.nodeMainTitle} numberOfLines={1}>{node.title}</Text>
           </View>
           <TouchableOpacity

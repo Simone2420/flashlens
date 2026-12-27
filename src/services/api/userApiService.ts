@@ -142,6 +142,7 @@ class UserApiService {
     learning_pace?: string;
     mazo_front_mode?: string;
     mazo_minimal_mode?: boolean;
+    previous_track_cards_action?: 'KEEP' | 'PAUSE';
   }): Promise<{
     stage?: string | null;
     career_track?: string | null;
@@ -149,6 +150,8 @@ class UserApiService {
     learning_pace: string;
     mazo_front_mode: string;
     mazo_minimal_mode: boolean;
+    paused_cards_count?: number;
+    resumed_cards_count?: number;
   }> {
     return apiClient.patch('/users/preferences', payload);
   }
