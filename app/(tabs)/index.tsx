@@ -44,13 +44,14 @@ import {
   Compass,
   FolderKanban,
   BookOpen,
+  Archive,
 } from 'lucide-react-native';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
 import { Image as ExpoImage } from 'expo-image';
 import { SPACING, SHADOWS } from '../../src/constants/theme';
 import { Header } from '../../src/components/common/Header';
-import { useFlashcardStore } from '../../src/store/useFlashcardStore';
+import { isCardArchived, useFlashcardStore } from '../../src/store/useFlashcardStore';
 import { useUserStore } from '../../src/store/useUserStore';
 import { useRoadmapStore } from '../../src/store/useRoadmapStore';
 import { ConceptCategory, Flashcard, DailyPill, HubSummaryResponse } from '../../src/types';
@@ -139,6 +140,7 @@ export default function HomeScreen() {
     clearCategoryFilters,
     setSearchQuery,
     toggleFavorite,
+    archiveCard,
     getDueCards,
   } = useFlashcardStore();
 
@@ -252,25 +254,33 @@ export default function HomeScreen() {
     () => (roadmapNodes || []).find(n => n.status === 'ACTIVE') || roadmapNodes?.[0],
     [roadmapNodes]
   );
-  const dueCount = useMemo(() => getDueCards().length, [cards, getDueCards]);
-  const wordsCount = useMemo(
-    () => (cards || []).filter(c => c.cardType !== 'PHRASE').length,
+  const activeCards = useMemo(
+    () => (cards || []).filter(c => !isCardArchived(c)),
     [cards]
   );
+  const archivedCardsCount = Math.max(
+    hubSummary?.archived_count ?? hubSummary?.counts?.archived ?? 0,
+    (cards || []).length - activeCards.length
+  );
+  const dueCount = useMemo(() => getDueCards().length, [cards, getDueCards]);
+  const wordsCount = useMemo(
+    () => activeCards.filter(c => c.cardType !== 'PHRASE').length,
+    [activeCards]
+  );
   const phrasesCount = useMemo(
-    () => (cards || []).filter(c => c.cardType === 'PHRASE').length,
-    [cards]
+    () => activeCards.filter(c => c.cardType === 'PHRASE').length,
+    [activeCards]
   );
   const phrasalIdiomCount = useMemo(
     () =>
-      (cards || []).filter(
+      activeCards.filter(
         c => c.conceptCategory === 'PHRASAL_VERB' || c.conceptCategory === 'IDIOM_EXPRESSION'
       ).length,
-    [cards]
+    [activeCards]
   );
   const effectiveDue = hubSummary?.total_due ?? dueCount;
   const batchLimit = hubSummary?.batch_limit ?? (profile.learningPace === 'SLOW' ? 10 : profile.learningPace === 'FAST' ? 20 : 15);
-  const sessionCount = effectiveDue > 0 ? Math.min(effectiveDue, batchLimit) : Math.min(cards.length, batchLimit);
+  const sessionCount = effectiveDue > 0 ? Math.min(effectiveDue, batchLimit) : Math.min(activeCards.length, batchLimit);
 
   const handleStartQuickSession = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -313,7 +323,7 @@ export default function HomeScreen() {
   }, [effectiveDue, batchLimit, cards, getDueCards, router]);
 
   const filteredCards = useMemo(() => {
-    return (cards || []).filter(card => {
+    return activeCards.filter(card => {
       // Filtro por favoritas
       if (isFavoriteFilter && !card.isFavorite) {
         return false;
@@ -351,7 +361,7 @@ export default function HomeScreen() {
 
       return true;
     });
-  }, [cards, activeCardTypeFilter, selectedCategories, searchQuery, isFavoriteFilter, onlyPhrasalIdioms]);
+  }, [activeCards, activeCardTypeFilter, selectedCategories, searchQuery, isFavoriteFilter, onlyPhrasalIdioms]);
 
   const handleSpeak = useCallback((text: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -425,8 +435,8 @@ export default function HomeScreen() {
               {effectiveDue > batchLimit
                 ? `Bloque óptimo de ${batchLimit} tarjetas · +${effectiveDue - batchLimit} en reserva`
                 : effectiveDue > 0
-                ? 'Sesión rápida de memoria (2–3 min)'
-                : `${cards.length} tarjetas guardadas en tu biblioteca`}
+                ? `Sesión rápida de memoria (2–3 min)${archivedCardsCount > 0 ? ` · ${archivedCardsCount} archivadas` : ''}`
+                : `${activeCards.length} tarjetas activas${archivedCardsCount > 0 ? ` · ${archivedCardsCount} archivadas` : ''}`}
             </Text>
           </View>
         </View>
@@ -442,7 +452,7 @@ export default function HomeScreen() {
 
         <TouchableOpacity
           activeOpacity={0.88}
-          disabled={loadingQuickSession || cards.length === 0}
+          disabled={loadingQuickSession || activeCards.length === 0}
           onPress={handleStartQuickSession}
           style={[styles.dailyHeroPrimaryBtn, { width: '100%', marginBottom: 10 }]}
         >
@@ -495,8 +505,12 @@ export default function HomeScreen() {
       {/* Explorador Categorizado v1.2 Integrado (Expandible sin saturar) */}
       {showCategorizedExplorer && (
         <MazoHubAndHierarchy
-          allCards={cards}
+          allCards={activeCards}
           onHubSummaryLoaded={setHubSummary}
+          onCardsChanged={() => {
+            useFlashcardStore.getState().fetchCardsFromApi().catch(() => {});
+            loadHubSummary();
+          }}
           onStartStudyCards={(studyCards, label, remainingDue) =>
             router.push({
               pathname: '/srs/review',
@@ -645,7 +659,7 @@ export default function HomeScreen() {
         <TouchableOpacity
           accessibilityRole="tab"
           accessibilityState={{ selected: activeCardTypeFilter === 'ALL' }}
-          accessibilityLabel={`Ver todas las tarjetas, total ${cards.length}`}
+          accessibilityLabel={`Ver todas las tarjetas, total ${activeCards.length}`}
           onPress={() => {
             Haptics.selectionAsync();
             setCardTypeFilter('ALL');
@@ -654,7 +668,7 @@ export default function HomeScreen() {
         >
           <Layers size={13} color={activeCardTypeFilter === 'ALL' ? '#1C1B1B' : '#5E5E5E'} />
           <Text style={[styles.deckTabText, activeCardTypeFilter === 'ALL' && styles.activeDeckTabText]}>
-            Todas ({cards.length})
+            Todas ({activeCards.length})
           </Text>
         </TouchableOpacity>
 
@@ -912,6 +926,20 @@ export default function HomeScreen() {
                       color={card.isFavorite ? '#D97706' : '#747878'}
                       fill={card.isFavorite ? '#F59E0B' : 'transparent'}
                     />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      Haptics.selectionAsync();
+                      archiveCard(card.id);
+                    }}
+                    style={styles.cardMiniBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Archivar ${card.targetWord}`}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  >
+                    <Archive size={12} color="#747878" />
                   </TouchableOpacity>
                 </View>
               </View>

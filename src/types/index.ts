@@ -223,6 +223,7 @@ export interface Flashcard {
   intervalDays: number;
   lastRating?: ReviewRating;
   nextReviewAt: string; // ISO date
+  isArchived?: boolean;
   isFavorite?: boolean; // Tarjeta marcada como favorita
   // 🏷️ Trazabilidad de términos y curaduría (v1.0 / [US-V1-04])
   curationStatus?: CurationStatus; // 'OFFICIAL' | 'PENDING_REVIEW' | 'USER_CUSTOM'
@@ -452,6 +453,7 @@ export type AudioPlaybackRate = 0.75 | 1 | 1.25;
 
 export interface HubSummaryResponse {
   total_cards: number;
+  archived_count?: number;
   total_due: number;
   batch_limit: number;
   avalanche_active: boolean;
@@ -468,7 +470,14 @@ export interface HubSummaryResponse {
     phrases: number;
     phrasal_idioms?: number;
     verbs_with_forms?: number;
+    archived?: number;
   };
+}
+
+export interface ArchivedCardsResponse {
+  total_archived: number;
+  by_subcategory: { sub_category: string; count: number }[];
+  cards: Flashcard[];
 }
 
 export interface HierarchySubcategory {

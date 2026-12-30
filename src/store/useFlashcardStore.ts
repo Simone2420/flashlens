@@ -34,6 +34,9 @@ interface FlashcardState {
     options?: { skipBackendSync?: boolean }
   ) => Flashcard;
   toggleFavorite: (cardId: string) => void;
+  archiveCard: (cardId: string) => Promise<void>;
+  unarchiveCard: (cardId: string) => Promise<void>;
+  bulkUnarchiveCards: (payload?: { card_ids?: string[]; sub_category?: string }) => Promise<number>;
   createFromVoiceSpanish: (spokenText: string) => Flashcard | null;
   reviewCard: (cardId: string, rating: ReviewRating) => void;
   deleteCard: (cardId: string) => void;
@@ -44,6 +47,14 @@ interface FlashcardState {
   getPendingReviewCards: () => Flashcard[];
   curateCard: (cardId: string, approvedImageUrl?: string) => void;
 }
+
+export const isCardArchived = (card: Flashcard): boolean => {
+  if (card.isArchived) return true;
+  if (!card.nextReviewAt) return false;
+  return new Date(card.nextReviewAt).getTime() - Date.now() > 1800 * 24 * 60 * 60 * 1000;
+};
+
+const ARCHIVE_OFFSET_MS = 3650 * 24 * 60 * 60 * 1000;
 
 export const useFlashcardStore = create<FlashcardState>()(
   persist(
@@ -162,6 +173,9 @@ export const useFlashcardStore = create<FlashcardState>()(
       getFilteredCards: () => {
         const { cards, activeCardTypeFilter, selectedCategories, searchQuery, isFavoriteFilter } = get();
         return cards.filter(card => {
+          if (isCardArchived(card)) {
+            return false;
+          }
           // Filtro por favoritas
           if (isFavoriteFilter && !card.isFavorite) {
             return false;
@@ -197,7 +211,7 @@ export const useFlashcardStore = create<FlashcardState>()(
         // Todas las tarjetas con fecha de repaso para hoy (o anteriores) están disponibles
         const endOfToday = new Date();
         endOfToday.setHours(23, 59, 59, 999);
-        return cards.filter(card => new Date(card.nextReviewAt) <= endOfToday);
+        return cards.filter(card => !isCardArchived(card) && new Date(card.nextReviewAt) <= endOfToday);
       },
 
       addCard: (cardData, options) => {
@@ -387,6 +401,46 @@ export const useFlashcardStore = create<FlashcardState>()(
             console.warn('Error sincronizando widget al alternar favorita:', e);
           }
         }, 0);
+      },
+
+      archiveCard: async (cardId: string) => {
+        const pausedIso = new Date(Date.now() + ARCHIVE_OFFSET_MS).toISOString();
+        set(state => ({
+          cards: state.cards.map(c =>
+            c.id === cardId ? { ...c, isArchived: true, nextReviewAt: pausedIso } : c
+          ),
+        }));
+        try {
+          const updated = await flashcardApiService.archiveCard(cardId);
+          set(state => ({
+            cards: state.cards.map(c => (c.id === cardId ? { ...c, ...updated } : c)),
+          }));
+        } catch {
+          await get().fetchCardsFromApi().catch(() => {});
+        }
+      },
+
+      unarchiveCard: async (cardId: string) => {
+        const nowIso = new Date().toISOString();
+        set(state => ({
+          cards: state.cards.map(c =>
+            c.id === cardId ? { ...c, isArchived: false, nextReviewAt: nowIso } : c
+          ),
+        }));
+        try {
+          const updated = await flashcardApiService.unarchiveCard(cardId);
+          set(state => ({
+            cards: state.cards.map(c => (c.id === cardId ? { ...c, ...updated } : c)),
+          }));
+        } catch {
+          await get().fetchCardsFromApi().catch(() => {});
+        }
+      },
+
+      bulkUnarchiveCards: async (payload = {}) => {
+        const res = await flashcardApiService.bulkUnarchiveCards(payload);
+        await get().fetchCardsFromApi().catch(() => {});
+        return res.unarchived_count;
       },
 
       createFromVoiceSpanish: (spokenText) => {

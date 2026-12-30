@@ -60,6 +60,7 @@ export function transformFlashcardFromBackend(raw: any): Flashcard {
     intervalDays: Number(raw.interval_days ?? 0),
     lastRating: raw.last_rating || undefined,
     nextReviewAt: raw.next_review_at || new Date().toISOString(),
+    isArchived: Boolean(raw.is_archived ?? raw.isArchived ?? false),
     isFavorite: Boolean(raw.is_favorite),
     curationStatus: raw.curation_status || 'OFFICIAL',
     contributedByUserId: raw.contributed_by_user_id || undefined,

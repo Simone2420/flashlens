@@ -25,6 +25,7 @@ import {
   Headphones,
   Eye,
   Volume2,
+  Archive,
 } from 'lucide-react-native';
 import {
   CustomDeckItem,
@@ -33,6 +34,7 @@ import {
   HubSummaryResponse,
 } from '../../types';
 import { flashcardApiService } from '../../services/api/flashcardApiService';
+import { ArchivedCardsPanel } from './ArchivedCardsModal';
 import { COLORS, SHADOWS } from '../../constants/theme';
 import { VerbFormsQuizModal } from './VerbFormsQuizModal';
 import { getCompleteVerbCards, isConjugatableVerbCard, resolveVerbForms } from '../../services/verbConjugationEngine';
@@ -42,8 +44,9 @@ import { useUserStore } from '../../store/useUserStore';
 interface MazoHubAndHierarchyProps {
   allCards: Flashcard[];
   onStartStudyCards: (cards: Flashcard[], label: string, remainingDue?: number) => void;
-  initialTab?: 'HIERARCHY' | 'CUSTOM_DECKS';
+  initialTab?: 'HIERARCHY' | 'CUSTOM_DECKS' | 'ARCHIVED';
   onHubSummaryLoaded?: (hub: HubSummaryResponse) => void;
+  onCardsChanged?: () => void;
 }
 
 export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
@@ -51,11 +54,14 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
   onStartStudyCards,
   initialTab = 'HIERARCHY',
   onHubSummaryLoaded,
+  onCardsChanged,
 }) => {
   const router = useRouter();
   const [hierarchy, setHierarchy] = useState<HierarchyMegaCategory[]>([]);
   const [customDecks, setCustomDecks] = useState<CustomDeckItem[]>([]);
-  const [activeTab, setActiveTab] = useState<'HIERARCHY' | 'CUSTOM_DECKS'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'HIERARCHY' | 'CUSTOM_DECKS' | 'ARCHIVED'>(initialTab);
+  const [archivedCount, setArchivedCount] = useState(0);
+  const [archivedRefreshToken, setArchivedRefreshToken] = useState(0);
 
   const [levelTab, setLevelTab] = useState<'A1' | 'A2'>('A1');
   const [mixLevels, setMixLevels] = useState(false);
@@ -90,6 +96,7 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
       onHubSummaryLoaded?.(h);
       setPhrasalIdiomCount(h.counts?.phrasal_idioms ?? 0);
       setVerbsWithFormsCount(h.counts?.verbs_with_forms ?? 0);
+      setArchivedCount(h.archived_count ?? h.counts?.archived ?? 0);
       setHierarchy(hier);
       setCustomDecks(decks);
       if (hier.length > 0) {
@@ -373,7 +380,7 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* Segmented Tabs limpios (2 pestañas: Jerarquía y Mis Mazos) */}
+      {/* Segmented Tabs limpios (3 pestañas: Niveles, Mis Mazos y Archivadas) */}
       <View style={styles.tabsRow}>
         <TouchableOpacity
           activeOpacity={0.85}
@@ -384,14 +391,14 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
           style={[styles.tabBtn, activeTab === 'HIERARCHY' && styles.tabBtnActive]}
         >
           <FolderKanban
-            size={14}
+            size={13}
             color={activeTab === 'HIERARCHY' ? '#1C1B1B' : '#5E5E5E'}
           />
           <Text
             style={[styles.tabText, activeTab === 'HIERARCHY' && styles.tabTextActive]}
             numberOfLines={1}
           >
-            Por Niveles (A1/A2)
+            Niveles
           </Text>
         </TouchableOpacity>
 
@@ -401,14 +408,35 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
           style={[styles.tabBtn, activeTab === 'CUSTOM_DECKS' && styles.tabBtnActive]}
         >
           <Sparkles
-            size={14}
+            size={13}
             color={activeTab === 'CUSTOM_DECKS' ? '#1C1B1B' : '#166534'}
           />
           <Text
             style={[styles.tabText, activeTab === 'CUSTOM_DECKS' && styles.tabTextActive]}
             numberOfLines={1}
           >
-            Mis Mazos ({customDecks.length})
+            Mazos ({customDecks.length})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => {
+            setActiveTab('ARCHIVED');
+            setDeckFeedback(null);
+            setArchivedRefreshToken((t) => t + 1);
+          }}
+          style={[styles.tabBtn, activeTab === 'ARCHIVED' && styles.tabBtnActive]}
+        >
+          <Archive
+            size={13}
+            color={activeTab === 'ARCHIVED' ? '#1C1B1B' : '#5E5E5E'}
+          />
+          <Text
+            style={[styles.tabText, activeTab === 'ARCHIVED' && styles.tabTextActive]}
+            numberOfLines={1}
+          >
+            Archivo ({archivedCount})
           </Text>
         </TouchableOpacity>
       </View>
@@ -795,6 +823,16 @@ export const MazoHubAndHierarchy: React.FC<MazoHubAndHierarchyProps> = ({
             </View>
           )}
         </View>
+      )}
+
+      {activeTab === 'ARCHIVED' && (
+        <ArchivedCardsPanel
+          refreshToken={archivedRefreshToken}
+          onChanged={() => {
+            loadData();
+            onCardsChanged?.();
+          }}
+        />
       )}
 
       {activeTab === 'CUSTOM_DECKS' && (

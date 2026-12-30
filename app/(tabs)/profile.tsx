@@ -38,6 +38,7 @@ import {
   Monitor,
   Brain,
   AlertTriangle,
+  Archive,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -45,7 +46,7 @@ import { SPACING, SHADOWS } from '../../src/constants/theme';
 import { Header } from '../../src/components/common/Header';
 import { useUserStore } from '../../src/store/useUserStore';
 import { useRoadmapStore } from '../../src/store/useRoadmapStore';
-import { useFlashcardStore } from '../../src/store/useFlashcardStore';
+import { isCardArchived, useFlashcardStore } from '../../src/store/useFlashcardStore';
 import {
   notificationService,
   type NotificationPermissionStatus,
@@ -56,6 +57,7 @@ import { CompactStreakWidget, ExpandedMasteryWidget } from '../../src/components
 import { WidgetHowToModal } from '../../src/components/widgets/WidgetHowToModal';
 import { widgetService, type WidgetThemeMode } from '../../src/services/widgetService';
 import { MicroFeedbackModal } from '../../src/components/feedback/MicroFeedbackModal';
+import { ArchivedCardsModal } from '../../src/components/srs/ArchivedCardsModal';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -71,12 +73,14 @@ export default function ProfileScreen() {
     updateUserProfile,
   } = useUserStore();
   const { recalculatePaceTransition, resetRoadmapProgress } = useRoadmapStore();
-  const { resetToMockDeck } = useFlashcardStore();
+  const { cards, resetToMockDeck, fetchCardsFromApi } = useFlashcardStore();
+  const archivedCount = (cards || []).filter((c) => isCardArchived(c)).length;
 
   const [isFeedbackModalVisible, setIsFeedbackModalVisible] = useState(false);
   const [showWidgetHowTo, setShowWidgetHowTo] = useState(false);
   const [isEditProfileVisible, setIsEditProfileVisible] = useState(false);
   const [showCareerModal, setShowCareerModal] = useState(false);
+  const [showArchivedModal, setShowArchivedModal] = useState(false);
   const [editFullName, setEditFullName] = useState(profile.fullName || profile.username || '');
   const [editAge, setEditAge] = useState(profile.age ? String(profile.age) : '24');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -481,6 +485,55 @@ export default function ProfileScreen() {
             </View>
           </TouchableOpacity>
 
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setShowArchivedModal(true)}
+            style={{
+              marginTop: 10,
+              padding: 14,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: '#D4D4D4',
+              backgroundColor: '#F7F3F2',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 11,
+                backgroundColor: '#FFFFFF',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Archive size={18} color="#5E5E5E" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13, fontWeight: '800', color: '#1C1B1B' }}>
+                Tarjetas Archivadas ({archivedCount})
+              </Text>
+              <Text style={{ fontSize: 11, color: '#5E5E5E', marginTop: 2 }}>
+                Restaura tarjetas pausadas de otras carreras, una por una o en bloque.
+              </Text>
+            </View>
+            <View
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1,
+                borderColor: '#C4C7C7',
+                borderRadius: 10,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#1C1B1B' }}>Gestionar</Text>
+            </View>
+          </TouchableOpacity>
+
           <CareerProfilingModal
             visible={showCareerModal}
             initialStage={profile.stage}
@@ -494,6 +547,14 @@ export default function ProfileScreen() {
                 useRoadmapStore.getState().fetchTreeFromApi(),
                 useFlashcardStore.getState().fetchCardsFromApi(),
               ]);
+            }}
+          />
+
+          <ArchivedCardsModal
+            visible={showArchivedModal}
+            onClose={() => setShowArchivedModal(false)}
+            onChanged={() => {
+              fetchCardsFromApi().catch(() => {});
             }}
           />
         </View>

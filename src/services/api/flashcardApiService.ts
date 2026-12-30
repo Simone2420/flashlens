@@ -1,5 +1,6 @@
 import { apiClient } from './apiClient';
 import {
+  ArchivedCardsResponse,
   CustomDeckItem,
   Flashcard,
   HierarchyMegaCategory,
@@ -184,6 +185,7 @@ class FlashcardApiService {
     const res = await apiClient.get<any>('/flashcards/hub-summary');
     return {
       total_cards: Number(res?.total_cards ?? res?.counts?.all ?? 0),
+      archived_count: Number(res?.archived_count ?? res?.counts?.archived ?? 0),
       total_due: Number(res?.total_due ?? 0),
       batch_limit: Number(res?.batch_limit ?? res?.pace_limit ?? 15),
       avalanche_active: Boolean(res?.avalanche_active ?? res?.avalanche_mode),
@@ -288,6 +290,32 @@ class FlashcardApiService {
       custom_local_image_url: customLocalImageUrl,
     });
     return transformFlashcardFromBackend(res);
+  }
+
+  public async listArchivedCards(): Promise<ArchivedCardsResponse> {
+    const res = await apiClient.get<any>('/flashcards/archived');
+    return {
+      total_archived: Number(res?.total_archived ?? 0),
+      by_subcategory: Array.isArray(res?.by_subcategory) ? res.by_subcategory : [],
+      cards: Array.isArray(res?.cards) ? res.cards.map(transformFlashcardFromBackend) : [],
+    };
+  }
+
+  public async archiveCard(cardId: string): Promise<Flashcard> {
+    const res = await apiClient.post(`/flashcards/${cardId}/archive`);
+    return transformFlashcardFromBackend(res);
+  }
+
+  public async unarchiveCard(cardId: string): Promise<Flashcard> {
+    const res = await apiClient.post(`/flashcards/${cardId}/unarchive`);
+    return transformFlashcardFromBackend(res);
+  }
+
+  public async bulkUnarchiveCards(payload: {
+    card_ids?: string[];
+    sub_category?: string;
+  } = {}): Promise<{ unarchived_count: number }> {
+    return apiClient.post<{ unarchived_count: number }>('/flashcards/archived/bulk-unarchive', payload);
   }
 }
 
