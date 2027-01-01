@@ -7,11 +7,14 @@ import {
 } from 'react-native-android-widget';
 import { buildHardVocabularyWidgetPair, type WidgetDeckMode } from '../widgets/HardVocabularyWidget';
 import { buildStreakMasterWidgetPair } from '../widgets/StreakMasterWidget';
+import { buildQuickLauncherWidgetPair } from '../widgets/QuickLauncherWidget';
 import {
   WIDGET_SHARED_DATA_KEY,
   WIDGET_HARD_INDEX_KEY,
   WIDGET_DECK_MODE_KEY,
   WIDGET_THEME_MODE_KEY,
+  WIDGET_FRONT_MODE_KEY,
+  WIDGET_MINIMAL_MODE_KEY,
   WIDGET_ACTIVE_USER_KEY,
   WIDGET_FLIPPED_KEY,
   WIDGET_FEEDBACK_KEY,
@@ -19,6 +22,11 @@ import {
   DEFAULT_WIDGET_CARD,
   PendingWidgetReview,
   WidgetThemeMode,
+  WidgetFrontModeSetting,
+  WidgetMinimalModeSetting,
+  resolveWidgetDisplayModes,
+  getCardEffectiveImageUrl,
+  isWidgetCardArchived,
   isWidgetSessionActive,
   getLocalDateStr,
   formatLocalClockTime,
@@ -38,7 +46,7 @@ export {
   formatLocalClockTime,
   getNextLocalMidnightMs,
 };
-export type { WidgetThemeMode };
+export type { WidgetThemeMode, WidgetFrontModeSetting, WidgetMinimalModeSetting };
 
 export interface WidgetSyncData {
   userId?: string | null;
@@ -86,6 +94,46 @@ class WidgetService {
   public async setWidgetThemeMode(mode: WidgetThemeMode): Promise<void> {
     try {
       await AsyncStorage.setItem(WIDGET_THEME_MODE_KEY, mode);
+    } catch {}
+    await this.refreshWidgetsOnResume();
+  }
+
+  public async getWidgetFrontMode(): Promise<WidgetFrontModeSetting> {
+    try {
+      const raw = await AsyncStorage.getItem(WIDGET_FRONT_MODE_KEY);
+      if (
+        raw === 'FOLLOW_APP' ||
+        raw === 'ENGLISH_IMAGE' ||
+        raw === 'SPANISH_IMAGE' ||
+        raw === 'IMAGE_ONLY'
+      ) {
+        return raw;
+      }
+    } catch {}
+    return 'FOLLOW_APP';
+  }
+
+  public async setWidgetFrontMode(mode: WidgetFrontModeSetting): Promise<void> {
+    try {
+      await AsyncStorage.setItem(WIDGET_FRONT_MODE_KEY, mode);
+      await AsyncStorage.setItem(WIDGET_FLIPPED_KEY, '0');
+    } catch {}
+    await this.refreshWidgetsOnResume();
+  }
+
+  public async getWidgetMinimalMode(): Promise<WidgetMinimalModeSetting> {
+    try {
+      const raw = await AsyncStorage.getItem(WIDGET_MINIMAL_MODE_KEY);
+      if (raw === 'FOLLOW_APP' || raw === 'ON' || raw === 'OFF') {
+        return raw;
+      }
+    } catch {}
+    return 'FOLLOW_APP';
+  }
+
+  public async setWidgetMinimalMode(mode: WidgetMinimalModeSetting): Promise<void> {
+    try {
+      await AsyncStorage.setItem(WIDGET_MINIMAL_MODE_KEY, mode);
     } catch {}
     await this.refreshWidgetsOnResume();
   }
@@ -178,6 +226,22 @@ class WidgetService {
           ),
       });
     } catch {}
+
+    try {
+      await requestWidgetUpdate({
+        widgetName: 'QuickLauncherWidget',
+        renderWidget: (widgetInfo) =>
+          buildQuickLauncherWidgetPair(
+            {
+              dueCardsCount: 0,
+              isAuthenticated: false,
+              widgetWidth: widgetInfo.width,
+              widgetHeight: widgetInfo.height,
+            },
+            themeMode
+          ),
+      });
+    } catch {}
   }
 
   /**
@@ -252,6 +316,19 @@ class WidgetService {
     const lastStreakDate = userState.profile?.lastStreakDate ?? null;
     const hasPracticedToday = lastStreakDate === todayLocal;
 
+    const careerTrack = userState.profile?.careerTrack || undefined;
+    const learningPace = userState.profile?.learningPace || undefined;
+    const [frontSetting, minimalSetting] = await Promise.all([
+      this.getWidgetFrontMode(),
+      this.getWidgetMinimalMode(),
+    ]);
+    const { frontMode, minimalMode } = resolveWidgetDisplayModes(
+      frontSetting,
+      minimalSetting,
+      userState.profile?.mazoFrontMode,
+      userState.profile?.mazoMinimalMode
+    );
+
     let storedMode: WidgetDeckMode = 'DUE';
     let currentIndex = 0;
     let isFlipped = false;
@@ -264,6 +341,8 @@ class WidgetService {
       ]);
       if (
         modeRaw === 'DUE' ||
+        modeRaw === 'CAREER' ||
+        modeRaw === 'PHRASES' ||
         modeRaw === 'HARD' ||
         modeRaw === 'FAVORITES' ||
         modeRaw === 'ALL'
@@ -277,21 +356,28 @@ class WidgetService {
     } catch {}
 
     const rawCards = useFlashcardStore.getState()?.cards || [];
-    const buckets = getDeckBuckets(rawCards, now, false);
+    const buckets = getDeckBuckets(rawCards, now, false, careerTrack);
     const hasCards = buckets.allCards.length > 0;
     const { effectiveMode, targetDeck } = resolveEffectiveDeck(storedMode, buckets);
     const dueCardsCount = buckets.dueCards.length;
 
     const safeIndex =
       targetDeck.length > 0 ? currentIndex % targetDeck.length : 0;
+    const validProvidedCard =
+      cardOfTheDay && !isWidgetCardArchived(cardOfTheDay, now)
+        ? cardOfTheDay
+        : null;
     const activeCard: Flashcard =
-      cardOfTheDay || targetDeck[safeIndex] || targetDeck[0] || DEFAULT_WIDGET_CARD;
+      validProvidedCard ||
+      targetDeck[safeIndex] ||
+      targetDeck[0] ||
+      DEFAULT_WIDGET_CARD;
 
     if (Platform.OS === 'android' && hasCards) {
       try {
         const prefetchUrls = buckets.allCards
           .slice(0, 30)
-          .map((c) => buildSafeWidgetThumbnail(c.imageUrl))
+          .map((c) => buildSafeWidgetThumbnail(getCardEffectiveImageUrl(c)))
           .filter((u): u is string => Boolean(u && u.startsWith('http')));
         if (prefetchUrls.length > 0) {
           NativeModules.FlashLensWidgetHelper?.prefetchThumbnails?.(prefetchUrls);
@@ -300,7 +386,7 @@ class WidgetService {
     }
 
     const thumbnailUrl = hasCards
-      ? await resolveCachedWidgetThumbnail(activeCard?.imageUrl)
+      ? await resolveCachedWidgetThumbnail(getCardEffectiveImageUrl(activeCard))
       : null;
 
     const payload: WidgetSyncData = {
@@ -343,8 +429,8 @@ class WidgetService {
           );
         } catch {}
 
-        try {
-          await requestWidgetUpdate({
+        await Promise.allSettled([
+          requestWidgetUpdate({
             widgetName: 'HardVocabularyWidget',
             renderWidget: (widgetInfo) =>
               buildHardVocabularyWidgetPair(
@@ -356,6 +442,9 @@ class WidgetService {
                   totalCards: Math.max(1, targetDeck.length),
                   isHardMode: effectiveMode === 'HARD',
                   deckMode: effectiveMode,
+                  frontMode,
+                  minimalMode,
+                  careerTrack,
                   livesCount: lives.currentLives,
                   maxLives: lives.maxLives,
                   nextRegenTimeLabel,
@@ -368,11 +457,8 @@ class WidgetService {
                 },
                 themeMode
               ),
-          });
-        } catch {}
-
-        try {
-          await requestWidgetUpdate({
+          }),
+          requestWidgetUpdate({
             widgetName: 'StreakMasterWidget',
             renderWidget: (widgetInfo) =>
               buildStreakMasterWidgetPair(
@@ -385,14 +471,32 @@ class WidgetService {
                   dailyXp,
                   dailyGoalXp,
                   dueCardsCount,
+                  learningPace,
+                  careerTrack,
                   isAuthenticated: true,
                   widgetWidth: widgetInfo.width,
                   widgetHeight: widgetInfo.height,
                 },
                 themeMode
               ),
-          });
-        } catch {}
+          }),
+          requestWidgetUpdate({
+            widgetName: 'QuickLauncherWidget',
+            renderWidget: (widgetInfo) =>
+              buildQuickLauncherWidgetPair(
+                {
+                  dueCardsCount,
+                  learningPace,
+                  careerTrack,
+                  currentStreak: streakDays,
+                  isAuthenticated: true,
+                  widgetWidth: widgetInfo.width,
+                  widgetHeight: widgetInfo.height,
+                },
+                themeMode
+              ),
+          }),
+        ]);
       }
     } catch (e) {
       console.error('Error sincronizando datos del widget:', e);
@@ -405,7 +509,10 @@ class WidgetService {
    * Solicita al launcher Android anclar el widget en 1 toque.
    */
   public async pinWidget(
-    widgetName: 'HardVocabularyWidget' | 'StreakMasterWidget'
+    widgetName:
+      | 'HardVocabularyWidget'
+      | 'StreakMasterWidget'
+      | 'QuickLauncherWidget'
   ): Promise<boolean> {
     if (Platform.OS !== 'android') return false;
     try {

@@ -6,7 +6,11 @@ import {
   TextWidget,
   type ColorProp,
 } from 'react-native-android-widget';
-import type { WidgetThemeMode } from './widgetHelpers';
+import {
+  getBatchLimitForPace,
+  TRACK_SHORT_LABEL,
+  type WidgetThemeMode,
+} from './widgetHelpers';
 import {
   alertSvg,
   boltSvg,
@@ -30,6 +34,8 @@ export interface StreakMasterWidgetProps {
   dailyXp: number;
   dailyGoalXp?: number;
   dueCardsCount?: number;
+  learningPace?: string;
+  careerTrack?: string;
   isAuthenticated?: boolean;
   theme?: 'light' | 'dark';
   themeMode?: WidgetThemeMode;
@@ -162,6 +168,8 @@ export const StreakMasterWidget: React.FC<StreakMasterWidgetProps> = ({
   dailyXp = 0,
   dailyGoalXp = 50,
   dueCardsCount = 0,
+  learningPace,
+  careerTrack,
   isAuthenticated = true,
   theme = 'light',
   themeMode = 'AUTO',
@@ -184,6 +192,9 @@ export const StreakMasterWidget: React.FC<StreakMasterWidgetProps> = ({
 
   const isWideLayout = safeWidth >= 200;
   const isTallLayout = safeHeight >= 150;
+  const batchLimit = getBatchLimitForPace(learningPace);
+  const isAntiAvalanche = dueCardsCount > 50;
+  const trackBadge = careerTrack ? TRACK_SHORT_LABEL[careerTrack] || null : null;
 
   let heroSvgStr = boltSvg(palette.heroBoltColor as string);
   let statusIconStr = boltSvg(palette.statusStartText as string);
@@ -485,15 +496,42 @@ export const StreakMasterWidget: React.FC<StreakMasterWidgetProps> = ({
             }}
           />
           <TextWidget
-            text={`${dailyXp} / ${goal} XP`}
+            text={
+              isAntiAvalanche
+                ? `${dailyXp}/${goal} XP · Lote ${batchLimit}`
+                : `${dailyXp} / ${goal} XP · Lote ${batchLimit}`
+            }
             allowFontScaling={false}
             style={{
-              color: palette.textMuted,
-              fontSize: 9,
+              color: isAntiAvalanche ? palette.heroAlertColor : palette.textMuted,
+              fontSize: 8.5,
               fontWeight: 'bold',
               marginTop: 1,
             }}
           />
+          {trackBadge ? (
+            <FlexWidget
+              style={{
+                backgroundColor: palette.themeBtnBg,
+                borderColor: palette.themeBtnBorder,
+                borderWidth: 1,
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+                borderRadius: 4,
+                marginTop: 3,
+              }}
+            >
+              <TextWidget
+                text={trackBadge}
+                allowFontScaling={false}
+                style={{
+                  color: palette.brand,
+                  fontSize: 7,
+                  fontWeight: 'bold',
+                }}
+              />
+            </FlexWidget>
+          ) : null}
 
           {/* Barra de progreso visual */}
           <FlexWidget
@@ -546,8 +584,12 @@ export const StreakMasterWidget: React.FC<StreakMasterWidgetProps> = ({
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
-                  backgroundColor: palette.dueBg,
-                  borderColor: palette.dueBorder,
+                  backgroundColor: isAntiAvalanche
+                    ? palette.statusDangerBg
+                    : palette.dueBg,
+                  borderColor: isAntiAvalanche
+                    ? palette.statusDangerBorder
+                    : palette.dueBorder,
                   borderWidth: 1,
                   paddingHorizontal: 6,
                   paddingVertical: 2,
@@ -555,14 +597,57 @@ export const StreakMasterWidget: React.FC<StreakMasterWidgetProps> = ({
                 }}
               >
                 <SvgWidget
-                  svg={bookOpenSvg(palette.dueText as string)}
+                  svg={
+                    isAntiAvalanche
+                      ? alertSvg(palette.statusDangerText as string)
+                      : bookOpenSvg(palette.dueText as string)
+                  }
                   style={{ width: 9.5, height: 9.5, marginRight: 4 }}
                 />
                 <TextWidget
-                  text={`${dueCardsCount} por repasar`}
+                  text={
+                    isAntiAvalanche
+                      ? `50+ hoy · Lote ${batchLimit}`
+                      : `${dueCardsCount} por repasar`
+                  }
                   allowFontScaling={false}
                   style={{
-                    color: palette.dueText,
+                    color: isAntiAvalanche
+                      ? palette.statusDangerText
+                      : palette.dueText,
+                    fontSize: 8,
+                    fontWeight: 'bold',
+                  }}
+                />
+              </FlexWidget>
+            </FlexWidget>
+          ) : isTallLayout ? (
+            <FlexWidget
+              clickAction="OPEN_URI"
+              clickActionData={{ uri: 'flashlens://srs/review?mode=SPRINT_3M' }}
+              style={{ marginBottom: 4 }}
+            >
+              <FlexWidget
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: palette.statusStartBg,
+                  borderColor: palette.statusStartBorder,
+                  borderWidth: 1,
+                  paddingHorizontal: 6,
+                  paddingVertical: 2,
+                  borderRadius: 6,
+                }}
+              >
+                <SvgWidget
+                  svg={boltSvg(palette.statusStartText as string)}
+                  style={{ width: 9.5, height: 9.5, marginRight: 3 }}
+                />
+                <TextWidget
+                  text="Sprint 3 min"
+                  allowFontScaling={false}
+                  style={{
+                    color: palette.statusStartText,
                     fontSize: 8,
                     fontWeight: 'bold',
                   }}

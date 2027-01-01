@@ -53,9 +53,19 @@ import {
 } from '../../src/services/notificationService';
 import { LearningPace } from '../../src/types';
 import { authService } from '../../src/services/api';
-import { CompactStreakWidget, ExpandedMasteryWidget } from '../../src/components/widgets/HomeScreenWidgets';
+import {
+  CompactStreakWidget,
+  ExpandedMasteryWidget,
+  QuickLauncherWidgetPreview,
+} from '../../src/components/widgets/HomeScreenWidgets';
 import { WidgetHowToModal } from '../../src/components/widgets/WidgetHowToModal';
-import { widgetService, type WidgetThemeMode } from '../../src/services/widgetService';
+import {
+  widgetService,
+  type WidgetThemeMode,
+  type WidgetFrontModeSetting,
+  type WidgetMinimalModeSetting,
+} from '../../src/services/widgetService';
+import { resolveWidgetDisplayModes } from '../../src/widgets/widgetHelpers';
 import { MicroFeedbackModal } from '../../src/components/feedback/MicroFeedbackModal';
 import { ArchivedCardsModal } from '../../src/components/srs/ArchivedCardsModal';
 
@@ -87,6 +97,10 @@ export default function ProfileScreen() {
   const [isCloudConnected, setIsCloudConnected] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [widgetThemeMode, setWidgetThemeModeState] = useState<WidgetThemeMode>('AUTO');
+  const [widgetFrontMode, setWidgetFrontModeState] =
+    useState<WidgetFrontModeSetting>('FOLLOW_APP');
+  const [widgetMinimalMode, setWidgetMinimalModeState] =
+    useState<WidgetMinimalModeSetting>('FOLLOW_APP');
   const [osPermission, setOsPermission] = useState<NotificationPermissionStatus>({
     granted: true,
     status: 'granted',
@@ -103,6 +117,8 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     widgetService.getWidgetThemeMode().then(setWidgetThemeModeState).catch(() => {});
+    widgetService.getWidgetFrontMode().then(setWidgetFrontModeState).catch(() => {});
+    widgetService.getWidgetMinimalMode().then(setWidgetMinimalModeState).catch(() => {});
     refreshNotificationPermission().catch(() => {});
     const sub = AppState.addEventListener('change', nextState => {
       if (nextState === 'active') {
@@ -117,6 +133,31 @@ export default function ProfileScreen() {
     setWidgetThemeModeState(nextMode);
     await widgetService.setWidgetThemeMode(nextMode);
   }, []);
+
+  const handleWidgetFrontModeChange = useCallback(
+    async (nextMode: WidgetFrontModeSetting) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setWidgetFrontModeState(nextMode);
+      await widgetService.setWidgetFrontMode(nextMode);
+    },
+    []
+  );
+
+  const handleWidgetMinimalModeChange = useCallback(
+    async (nextMode: WidgetMinimalModeSetting) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setWidgetMinimalModeState(nextMode);
+      await widgetService.setWidgetMinimalMode(nextMode);
+    },
+    []
+  );
+
+  const resolvedWidgetDisplay = resolveWidgetDisplayModes(
+    widgetFrontMode,
+    widgetMinimalMode,
+    profile.mazoFrontMode,
+    profile.mazoMinimalMode
+  );
 
   const handleCycleWidgetTheme = useCallback(() => {
     const next: WidgetThemeMode =
@@ -605,6 +646,114 @@ export default function ProfileScreen() {
             </View>
           </View>
 
+          <View style={[styles.widgetThemeSelectorRow, { marginTop: 8 }]}>
+            <Text style={styles.widgetThemeSelectorLabel}>Cara del widget:</Text>
+            <View style={[styles.widgetThemePills, { flexWrap: 'wrap', justifyContent: 'flex-end' }]}>
+              {(
+                [
+                  { mode: 'FOLLOW_APP', label: 'Mazo' },
+                  { mode: 'ENGLISH_IMAGE', label: 'EN' },
+                  { mode: 'SPANISH_IMAGE', label: 'ES' },
+                  { mode: 'IMAGE_ONLY', label: 'Foto' },
+                ] as const
+              ).map(({ mode, label }) => {
+                const active = widgetFrontMode === mode;
+                return (
+                  <TouchableOpacity
+                    key={mode}
+                    activeOpacity={0.8}
+                    onPress={() => handleWidgetFrontModeChange(mode)}
+                    style={[
+                      styles.widgetThemePill,
+                      active && styles.widgetThemePillActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.widgetThemePillText,
+                        active && styles.widgetThemePillTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={[styles.widgetThemeSelectorRow, { marginTop: 8 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.widgetThemeSelectorLabel}>Minimalista:</Text>
+              {resolvedWidgetDisplay.frontMode === 'IMAGE_ONLY' ? (
+                <Text style={{ fontSize: 10, color: '#94A3B8', fontWeight: '600' }}>
+                  No aplica en Solo Foto
+                </Text>
+              ) : null}
+            </View>
+            <View style={styles.widgetThemePills}>
+              {(
+                [
+                  { mode: 'FOLLOW_APP', label: 'Mazo' },
+                  { mode: 'ON', label: 'Sí' },
+                  { mode: 'OFF', label: 'No' },
+                ] as const
+              ).map(({ mode, label }) => {
+                const disabled = resolvedWidgetDisplay.frontMode === 'IMAGE_ONLY';
+                const active = !disabled && widgetMinimalMode === mode;
+                return (
+                  <TouchableOpacity
+                    key={mode}
+                    disabled={disabled}
+                    activeOpacity={0.8}
+                    onPress={() => handleWidgetMinimalModeChange(mode)}
+                    style={[
+                      styles.widgetThemePill,
+                      active && styles.widgetThemePillActive,
+                      disabled && { opacity: 0.4 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.widgetThemePillText,
+                        active && styles.widgetThemePillTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.widgetSubSection}>
+            <Text style={styles.widgetTagLabel}>Widget Accesos Rápidos (4×1 • Sprint 3m, Lens, SM-2):</Text>
+            <QuickLauncherWidgetPreview
+              themeMode={widgetThemeMode}
+              onToggleThemeMode={handleCycleWidgetTheme}
+            />
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={async () => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                const pinned = await widgetService.pinWidget('QuickLauncherWidget');
+                if (!pinned) {
+                  setShowWidgetHowTo(true);
+                } else {
+                  Alert.alert(
+                    '¡Listo para fijar!',
+                    'Confirma en el diálogo de Android para añadir "FlashLens • Accesos Rápidos" a tu pantalla.'
+                  );
+                }
+              }}
+              style={styles.pinSingleBtnPrimary}
+            >
+              <Plus size={14} color="#1C1B1B" />
+              <Text style={styles.pinSingleBtnPrimaryText}>Fijar en mi pantalla</Text>
+            </TouchableOpacity>
+          </View>
+
           <View style={styles.widgetSubSection}>
             <Text style={styles.widgetTagLabel}>Widget Compacto (2×2 • Racha y Meta):</Text>
             <View style={{ alignItems: 'center' }}>
@@ -639,6 +788,23 @@ export default function ProfileScreen() {
             <ExpandedMasteryWidget
               themeMode={widgetThemeMode}
               onToggleThemeMode={handleCycleWidgetTheme}
+              frontModeSetting={widgetFrontMode}
+              minimalModeSetting={widgetMinimalMode}
+              onCycleFrontMode={() => {
+                const next: WidgetFrontModeSetting =
+                  resolvedWidgetDisplay.frontMode === 'ENGLISH_IMAGE'
+                    ? 'SPANISH_IMAGE'
+                    : resolvedWidgetDisplay.frontMode === 'SPANISH_IMAGE'
+                    ? 'IMAGE_ONLY'
+                    : 'ENGLISH_IMAGE';
+                handleWidgetFrontModeChange(next);
+              }}
+              onToggleMinimalMode={() => {
+                if (resolvedWidgetDisplay.frontMode === 'IMAGE_ONLY') return;
+                handleWidgetMinimalModeChange(
+                  resolvedWidgetDisplay.minimalMode ? 'OFF' : 'ON'
+                );
+              }}
             />
             <TouchableOpacity
               activeOpacity={0.85}

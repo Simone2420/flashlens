@@ -84,6 +84,18 @@
               "resizeMode": "horizontal|vertical",
               "updatePeriodMillis": 1800000,
               "previewImage": "./assets/images/widget-preview-streak.png"
+            },
+            {
+              "name": "QuickLauncherWidget",
+              "label": "FlashLens • Accesos Rápidos",
+              "description": "Lanza en 1 toque Sprint 3 min, Lens o tu lote diario SM-2.",
+              "minWidth": "250dp",
+              "minHeight": "56dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 1,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000,
+              "previewImage": "./assets/images/widget-preview-launcher.png"
             }
           ]
         }

@@ -418,6 +418,7 @@ export const useFlashcardStore = create<FlashcardState>()(
         } catch {
           await get().fetchCardsFromApi().catch(() => {});
         }
+        widgetService.refreshWidgetsOnResume().catch(() => {});
       },
 
       unarchiveCard: async (cardId: string) => {
@@ -435,11 +436,13 @@ export const useFlashcardStore = create<FlashcardState>()(
         } catch {
           await get().fetchCardsFromApi().catch(() => {});
         }
+        widgetService.refreshWidgetsOnResume().catch(() => {});
       },
 
       bulkUnarchiveCards: async (payload = {}) => {
         const res = await flashcardApiService.bulkUnarchiveCards(payload);
         await get().fetchCardsFromApi().catch(() => {});
+        widgetService.refreshWidgetsOnResume().catch(() => {});
         return res.unarchived_count;
       },
 

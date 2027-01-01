@@ -19,6 +19,10 @@ class FlashLensWidgetRefreshWorker(
             RNWidgetJsCommunication.requestWidgetUpdate(applicationContext, "StreakMasterWidget")
         } catch (_: Exception) {
         }
+        try {
+            RNWidgetJsCommunication.requestWidgetUpdate(applicationContext, "QuickLauncherWidget")
+        } catch (_: Exception) {
+        }
         return Result.success()
     }
 }

@@ -35,7 +35,10 @@ export const WidgetHowToModal: React.FC<WidgetHowToModalProps> = ({
   const [pinAccepted, setPinAccepted] = useState(false);
 
   const handlePin = async (
-    widgetName: 'HardVocabularyWidget' | 'StreakMasterWidget',
+    widgetName:
+      | 'HardVocabularyWidget'
+      | 'StreakMasterWidget'
+      | 'QuickLauncherWidget',
     friendlyName: string
   ) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -108,6 +111,14 @@ export const WidgetHowToModal: React.FC<WidgetHowToModalProps> = ({
                     <Text style={styles.quickPinBtnSecText}>Fijar Racha y Meta</Text>
                   </TouchableOpacity>
                 </View>
+                <TouchableOpacity
+                  activeOpacity={0.88}
+                  onPress={() => handlePin('QuickLauncherWidget', 'Accesos Rápidos')}
+                  style={[styles.quickPinBtnSecondary, { marginTop: 8 }]}
+                >
+                  <PlusCircle size={15} color="#765A00" />
+                  <Text style={styles.quickPinBtnSecText}>Fijar Accesos Rápidos (4×1)</Text>
+                </TouchableOpacity>
 
                 {pinStatusMsg ? (
                   <View style={styles.pinFeedbackRow}>
@@ -182,7 +193,19 @@ export const WidgetHowToModal: React.FC<WidgetHowToModalProps> = ({
                 <View style={{ flex: 1 }}>
                   <Text style={styles.widgetItemName}>FlashLens • Micro-Repaso (4×2)</Text>
                   <Text style={styles.widgetItemSub}>
-                    Voltea la respuesta, escucha pronunciación nativa, ve la imagen de cada tarjeta y califica SM-2 sin abrir la app.
+                    Voltea la respuesta, escucha pronunciación nativa, alterna cara EN/ES/Foto, modo minimalista y califica SM-2 sin abrir la app.
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.widgetItemRow}>
+                <View style={styles.widgetIconBadge}>
+                  <Sparkles size={15} color="#B45309" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.widgetItemName}>FlashLens • Accesos Rápidos (4×1)</Text>
+                  <Text style={styles.widgetItemSub}>
+                    Barra compacta en 1 toque hacia Sprint Visual 3 min, Cámara Lens y tu Lote Diario SM-2.
                   </Text>
                 </View>
               </View>

@@ -13,15 +13,25 @@ import { X, Trophy, Volume2, VolumeX, Layers, Pause, Play, Zap } from 'lucide-re
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, SPACING, SHADOWS } from '../../src/constants/theme';
 import { FlipCard3D } from '../../src/components/srs/FlipCard3D';
-import { useFlashcardStore } from '../../src/store/useFlashcardStore';
+import { isCardArchived, useFlashcardStore } from '../../src/store/useFlashcardStore';
 import { useUserStore } from '../../src/store/useUserStore';
 import { ReviewRating, Flashcard } from '../../src/types';
 import { Button } from '../../src/components/common/Button';
 import { Badge } from '../../src/components/common/Badge';
 import { ProgressBar } from '../../src/components/common/ProgressBar';
 import { flashcardApiService } from '../../src/services/api/flashcardApiService';
+import { TRACK_SUBCAT_MAP } from '../../src/widgets/widgetHelpers';
 
-type ReviewRouteMode = 'DUE' | 'HARD' | 'FAVORITES' | 'ALL' | 'CUSTOM' | 'SPRINT_3M' | 'SPRINT_5M';
+type ReviewRouteMode =
+  | 'DUE'
+  | 'CAREER'
+  | 'PHRASES'
+  | 'HARD'
+  | 'FAVORITES'
+  | 'ALL'
+  | 'CUSTOM'
+  | 'SPRINT_3M'
+  | 'SPRINT_5M';
 
 const SPRINT_DURATION_SECONDS = 180;
 const isSprintMode = (m?: string) => m === 'SPRINT_3M' || m === 'SPRINT_5M';
@@ -59,7 +69,7 @@ export default function SRSReviewScreen() {
   }>();
 
   const { cards, reviewCard, getDueCards } = useFlashcardStore();
-  const { isLoggedIn, isOnboarded, addXP, registerDailyActivity } = useUserStore();
+  const { profile, isLoggedIn, isOnboarded, addXP, registerDailyActivity } = useUserStore();
 
   const [activeMode, setActiveMode] = useState<ReviewRouteMode>(mode);
   const [remainingCount, setRemainingCount] = useState<number>(() => {
@@ -72,6 +82,7 @@ export default function SRSReviewScreen() {
     targetMode: ReviewRouteMode,
     targetIds?: string
   ): string[] => {
+    const activeCards = cards.filter((c) => !isCardArchived(c));
     if (targetIds && typeof targetIds === 'string') {
       const requested = targetIds
         .split(',')
@@ -83,19 +94,42 @@ export default function SRSReviewScreen() {
     }
 
     if (isSprintMode(targetMode)) {
-      const withImg = cards.filter((c) => Boolean((c.customLocalImageUrl || c.imageUrl || '').trim()));
-      const priority = withImg.filter((c) => c.cardType === 'VOCABULARY' || c.createdVia === 'CAMERA').map((c) => c.id);
-      const rest = withImg.filter((c) => !(c.cardType === 'VOCABULARY' || c.createdVia === 'CAMERA')).map((c) => c.id);
+      const withImg = activeCards.filter((c) =>
+        Boolean((c.customLocalImageUrl || c.imageUrl || '').trim())
+      );
+      const priority = withImg
+        .filter((c) => c.cardType === 'VOCABULARY' || c.createdVia === 'CAMERA')
+        .map((c) => c.id);
+      const rest = withImg
+        .filter((c) => !(c.cardType === 'VOCABULARY' || c.createdVia === 'CAMERA'))
+        .map((c) => c.id);
       return [...shuffleIds(priority), ...shuffleIds(rest)];
     }
 
     let initialDeck: Flashcard[] = [];
-    if (targetMode === 'FAVORITES') {
-      initialDeck = cards.filter((c) => c.isFavorite);
+    if (targetMode === 'CAREER') {
+      const expectedSubCat = profile.careerTrack
+        ? TRACK_SUBCAT_MAP[profile.careerTrack]
+        : undefined;
+      const careerMatches = expectedSubCat
+        ? activeCards.filter((c) => c.subCategory === expectedSubCat)
+        : [];
+      initialDeck = careerMatches.length > 0 ? careerMatches : activeCards;
+    } else if (targetMode === 'PHRASES') {
+      initialDeck = activeCards.filter(
+        (c) =>
+          c.cardType === 'PHRASE' ||
+          c.conceptCategory === 'IDIOM_EXPRESSION' ||
+          c.conceptCategory === 'PHRASAL_VERB'
+      );
+    } else if (targetMode === 'FAVORITES') {
+      initialDeck = activeCards.filter((c) => c.isFavorite);
     } else if (targetMode === 'HARD') {
-      initialDeck = cards.filter((c) => c.lastRating === 'HARD' || c.lastRating === 'AGAIN');
+      initialDeck = activeCards.filter(
+        (c) => c.lastRating === 'HARD' || c.lastRating === 'AGAIN'
+      );
     } else if (targetMode === 'ALL') {
-      initialDeck = cards;
+      initialDeck = activeCards;
     } else if (targetMode === 'CUSTOM') {
       initialDeck = [];
     } else {
@@ -121,6 +155,10 @@ export default function SRSReviewScreen() {
 
   if (typeof title === 'string' && title.trim().length > 0) {
     modeTitle = title.trim().toUpperCase();
+  } else if (activeMode === 'CAREER') {
+    modeTitle = 'VOCABULARIO DE TU ÁREA';
+  } else if (activeMode === 'PHRASES') {
+    modeTitle = 'FRASES ÚTILES';
   } else if (activeMode === 'FAVORITES') {
     modeTitle = 'FLASHCARDS FAVORITAS';
   } else if (activeMode === 'HARD') {
@@ -135,7 +173,11 @@ export default function SRSReviewScreen() {
     modeTitle = 'REPASO ESPACIADO SM-2';
   }
 
-  if (activeMode === 'FAVORITES') {
+  if (activeMode === 'CAREER') {
+    emptyStateMsg = 'Aún no tienes tarjetas activas de tu área profesional.';
+  } else if (activeMode === 'PHRASES') {
+    emptyStateMsg = 'Aún no tienes frases útiles ni expresiones activas para repasar.';
+  } else if (activeMode === 'FAVORITES') {
     emptyStateMsg =
       'No tienes flashcards marcadas como favoritas todavía. ¡Marca algunas con la estrella para repasarlas aquí!';
   } else if (activeMode === 'HARD') {

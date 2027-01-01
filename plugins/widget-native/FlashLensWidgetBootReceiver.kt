@@ -22,6 +22,10 @@ class FlashLensWidgetBootReceiver : BroadcastReceiver() {
                 RNWidgetJsCommunication.requestWidgetUpdate(context, "StreakMasterWidget")
             } catch (_: Exception) {
             }
+            try {
+                RNWidgetJsCommunication.requestWidgetUpdate(context, "QuickLauncherWidget")
+            } catch (_: Exception) {
+            }
         }
     }
 }

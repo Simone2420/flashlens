@@ -895,6 +895,7 @@ export const useUserStore = create<UserState>()(
               res.mazo_front_mode === 'IMAGE_ONLY' ? false : Boolean(res.mazo_minimal_mode),
           },
         }));
+        widgetService.refreshWidgetsOnResume().catch(() => {});
       },
     }),
     {

@@ -147,3 +147,48 @@ export function plusCircleSvg(color: string): string {
       `<path d="M12 8v8" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`
   );
 }
+
+export function cameraSvg(color: string): string {
+  return svgWrap(
+    `<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<circle cx="12" cy="13" r="3.2" stroke="${color}" stroke-width="2"/>`
+  );
+}
+
+export function briefcaseSvg(color: string): string {
+  return svgWrap(
+    `<rect width="20" height="14" x="2" y="7" rx="2" ry="2" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
+  );
+}
+
+export function messageSquareSvg(color: string): string {
+  return svgWrap(
+    `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
+  );
+}
+
+export function minimizeSvg(color: string): string {
+  return svgWrap(
+    `<path d="M4 14h6v6" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<path d="M20 10h-6V4" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<path d="M14 10l7-7" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<path d="M3 21l7-7" stroke="${color}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`
+  );
+}
+
+export function imageSvg(color: string): string {
+  return svgWrap(
+    `<rect width="18" height="18" x="3" y="3" rx="2" ry="2" stroke="${color}" stroke-width="2"/>` +
+      `<circle cx="9" cy="9" r="2" fill="${color}"/>` +
+      `<path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
+  );
+}
+
+export function layersSvg(color: string): string {
+  return svgWrap(
+    `<polygon points="12 2 2 7 12 12 22 7 12 2" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>` +
+      `<polyline points="2 12 12 17 22 12" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<polyline points="2 17 12 22 22 17" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
+  );
+}
