@@ -155,6 +155,44 @@ class UserApiService {
   }> {
     return apiClient.patch('/users/preferences', payload);
   }
+
+  public async getAdRewardStatus(): Promise<{
+    ads_enabled: boolean;
+    is_premium: boolean;
+    daily_limit: number;
+    rewards_used_today: number;
+    rewards_remaining_today: number;
+    current_lives: number;
+    max_lives: number;
+    last_life_lost_at: string | null;
+    next_regeneration_at: string | null;
+    can_watch_for_life: boolean;
+  }> {
+    return apiClient.get('/users/ad-reward/status');
+  }
+
+  public async claimAdReward(payload: {
+    provider: 'WORTISE' | 'STARTIO' | 'APPLIXIR' | 'CPX' | 'BITLABS' | 'DEMO';
+    reward_type?: 'LIFE' | 'STREAK_SHIELD';
+    idempotency_key: string;
+    ad_unit_id?: string;
+    local_date?: string;
+  }): Promise<{
+    reward_granted: boolean;
+    already_claimed: boolean;
+    provider: string;
+    reward_type: string;
+    rewards_used_today: number;
+    rewards_remaining_today: number;
+    daily_limit: number;
+    ads_enabled: boolean;
+    current_lives: number;
+    max_lives: number;
+    last_life_lost_at: string | null;
+    next_regeneration_at: string | null;
+  }> {
+    return apiClient.post('/users/ad-reward', payload);
+  }
 }
 
 export const userApiService = new UserApiService();

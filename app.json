@@ -58,6 +58,12 @@
         }
       ],
       [
+        "@wortise/react-native-sdk",
+        {
+          "androidGoogleAppId": "ca-app-pub-3940256099942544~3347511713"
+        }
+      ],
+      [
         "react-native-android-widget",
         {
           "widgets": [

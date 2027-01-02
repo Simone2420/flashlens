@@ -17,6 +17,7 @@ import { StreakCelebrationModal } from '../src/components/gamification/StreakCel
 import { useUserStore } from '../src/store/useUserStore';
 import { notificationService } from '../src/services/notificationService';
 import { widgetService } from '../src/services/widgetService';
+import { adsService } from '../src/services/adsService';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -41,6 +42,7 @@ export default function RootLayout() {
     // Esperar a que Zustand hidrate sesión y onboarding desde AsyncStorage
     if (isLoggedIn && isOnboarded) {
       notificationService.ensurePermissionsIfUndetermined().catch(() => {});
+      adsService.initialize().catch(() => {});
     }
   }, [isLoggedIn, isOnboarded]);
 

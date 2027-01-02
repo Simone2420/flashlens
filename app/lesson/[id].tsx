@@ -44,6 +44,7 @@ import { evaluateLanguageInput } from '../../src/services/languageEvaluation';
 import { NoLivesModal } from '../../src/components/modal/NoLivesModal';
 import { formatPace } from '../../src/constants/labels';
 import { widgetService } from '../../src/services/widgetService';
+import { adsService } from '../../src/services/adsService';
 
 type LessonPhase = 'SUBLESSON_PICKER' | 'THEORY' | 'QUESTION' | 'CHECKPOINT' | 'SUMMARY' | 'COMPLETE';
 
@@ -593,8 +594,11 @@ export default function LessonScreen() {
           </View>
           <TouchableOpacity
             activeOpacity={0.88}
-            onPress={() => {
+            onPress={async () => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              if (!failedTestOut) {
+                await adsService.maybeShowLessonInterstitial(profile.isPremium).catch(() => {});
+              }
               if (isTestOutMode && !failedTestOut) {
                 setLessonPhase('SUBLESSON_PICKER');
                 setIsTestOutMode(false);
