@@ -110,6 +110,7 @@ export default function LessonScreen() {
   const [isAnswered, setIsAnswered] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
   const [showNoLivesModal, setShowNoLivesModal] = useState(false);
+  const [continuingAfterLesson, setContinuingAfterLesson] = useState(false);
 
   const startMistakeReviewFlow = async (targetNodeId?: string) => {
     setLoadingReview(true);
@@ -594,25 +595,34 @@ export default function LessonScreen() {
           </View>
           <TouchableOpacity
             activeOpacity={0.88}
+            disabled={continuingAfterLesson}
             onPress={async () => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              if (!failedTestOut) {
-                await adsService.maybeShowLessonInterstitial(profile.isPremium).catch(() => {});
-              }
-              if (isTestOutMode && !failedTestOut) {
+              if (continuingAfterLesson) return;
+              setContinuingAfterLesson(true);
+              try {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                if (!failedTestOut) {
+                  await adsService.maybeShowLessonInterstitial(profile.isPremium).catch(() => {});
+                }
+                if (isTestOutMode && !failedTestOut) {
+                  setLessonPhase('SUBLESSON_PICKER');
+                  setIsTestOutMode(false);
+                  setActiveSublesson(null);
+                  router.back();
+                  return;
+                }
                 setLessonPhase('SUBLESSON_PICKER');
                 setIsTestOutMode(false);
                 setActiveSublesson(null);
-                router.back();
-                return;
+              } finally {
+                setContinuingAfterLesson(false);
               }
-              setLessonPhase('SUBLESSON_PICKER');
-              setIsTestOutMode(false);
-              setActiveSublesson(null);
             }}
-            style={styles.finishSublessonBtn}
+            style={[styles.finishSublessonBtn, continuingAfterLesson && { opacity: 0.7 }]}
           >
-            <Text style={styles.finishSublessonBtnText}>CONTINUAR AL ROADMAP</Text>
+            <Text style={styles.finishSublessonBtnText}>
+              {continuingAfterLesson ? 'CONTINUANDO...' : 'CONTINUAR AL ROADMAP'}
+            </Text>
             <ArrowRight size={18} color="#1C1B1B" />
           </TouchableOpacity>
           {Platform.OS === 'android' && !failedTestOut ? (

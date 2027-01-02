@@ -42,6 +42,26 @@ class WortiseAdProvider implements AdProvider {
   private initialized = false;
   private initPromise: Promise<void> | null = null;
   private sdkModule: any = null;
+  private listenersAttached = false;
+
+  private rewardedLoading = false;
+  private rewardedLoadStartedAt = 0;
+  private rewardedLoadWaiters: Array<(ok: boolean) => void> = [];
+  private activeRewardedHandlers: {
+    onCompleted?: (event: { success?: boolean }) => void;
+    onDismissed?: () => void;
+    onFailedToShow?: (event?: any) => void;
+  } | null = null;
+
+  private interstitialLoading = false;
+  private interstitialLoadStartedAt = 0;
+  private interstitialLoadWaiters: Array<(ok: boolean) => void> = [];
+  private activeInterstitialHandlers: {
+    onDismissed?: () => void;
+    onFailedToShow?: (event?: any) => void;
+  } | null = null;
+
+  private static readonly LOAD_STALE_MS = 20000;
 
   private getSdk(): any | null {
     if (Platform.OS !== 'android') return null;
@@ -53,6 +73,98 @@ class WortiseAdProvider implements AdProvider {
       return this.sdkModule;
     } catch {
       return null;
+    }
+  }
+
+  private resolveLoadWaiters(
+    waiters: Array<(ok: boolean) => void>,
+    ok: boolean
+  ): void {
+    while (waiters.length > 0) {
+      const waiter = waiters.shift();
+      waiter?.(ok);
+    }
+  }
+
+  private attachListeners(sdk: any): void {
+    if (this.listenersAttached) return;
+    this.listenersAttached = true;
+
+    const rewardedApi = sdk.RNWortiseRewarded;
+    if (rewardedApi) {
+      rewardedApi.removeAllListeners?.('onRewardedLoaded');
+      rewardedApi.removeAllListeners?.('onRewardedFailedToLoad');
+      rewardedApi.removeAllListeners?.('onRewardedCompleted');
+      rewardedApi.removeAllListeners?.('onRewardedDismissed');
+      rewardedApi.removeAllListeners?.('onRewardedFailedToShow');
+
+      rewardedApi.addEventListener?.('onRewardedLoaded', () => {
+        this.rewardedLoading = false;
+        console.log('[AdsService] Rewarded ad loaded');
+        this.resolveLoadWaiters(this.rewardedLoadWaiters, true);
+      });
+
+      rewardedApi.addEventListener?.('onRewardedFailedToLoad', (event: any) => {
+        this.rewardedLoading = false;
+        console.warn('[AdsService] Rewarded failed to load:', event);
+        this.resolveLoadWaiters(this.rewardedLoadWaiters, false);
+      });
+
+      rewardedApi.addEventListener?.(
+        'onRewardedCompleted',
+        (event: { success?: boolean }) => {
+          this.activeRewardedHandlers?.onCompleted?.(event);
+        }
+      );
+
+      rewardedApi.addEventListener?.('onRewardedDismissed', () => {
+        this.activeRewardedHandlers?.onDismissed?.();
+      });
+
+      rewardedApi.addEventListener?.('onRewardedFailedToShow', (event: any) => {
+        console.warn('[AdsService] Rewarded failed to show:', event);
+        this.activeRewardedHandlers?.onFailedToShow?.(event);
+      });
+    }
+
+    const interstitialApi = sdk.RNWortiseInterstitial;
+    if (interstitialApi) {
+      interstitialApi.removeAllListeners?.('onInterstitialLoaded');
+      interstitialApi.removeAllListeners?.('onInterstitialFailedToLoad');
+      interstitialApi.removeAllListeners?.('onInterstitialShown');
+      interstitialApi.removeAllListeners?.('onInterstitialDismissed');
+      interstitialApi.removeAllListeners?.('onInterstitialFailedToShow');
+
+      interstitialApi.addEventListener?.('onInterstitialLoaded', () => {
+        this.interstitialLoading = false;
+        console.log('[AdsService] Interstitial ad loaded');
+        this.resolveLoadWaiters(this.interstitialLoadWaiters, true);
+      });
+
+      interstitialApi.addEventListener?.(
+        'onInterstitialFailedToLoad',
+        (event: any) => {
+          this.interstitialLoading = false;
+          console.warn('[AdsService] Interstitial failed to load:', event);
+          this.resolveLoadWaiters(this.interstitialLoadWaiters, false);
+        }
+      );
+
+      interstitialApi.addEventListener?.('onInterstitialShown', () => {
+        console.log('[AdsService] Interstitial ad shown');
+      });
+
+      interstitialApi.addEventListener?.('onInterstitialDismissed', () => {
+        this.activeInterstitialHandlers?.onDismissed?.();
+      });
+
+      interstitialApi.addEventListener?.(
+        'onInterstitialFailedToShow',
+        (event: any) => {
+          console.warn('[AdsService] Interstitial failed to show:', event);
+          this.activeInterstitialHandlers?.onFailedToShow?.(event);
+        }
+      );
     }
   }
 
@@ -69,10 +181,15 @@ class WortiseAdProvider implements AdProvider {
         try {
           await sdk.RNWortiseConsentManager?.requestIfRequired?.();
         } catch {}
+        this.attachListeners(sdk);
         this.initialized = true;
+        console.log(
+          `[AdsService] Wortise initialized (testMode=${ADS_TEST_MODE})`
+        );
         this.preloadRewarded();
         this.preloadInterstitial();
       } catch (err) {
+        this.initPromise = null;
         console.warn('[AdsService] Wortise init error:', err);
       }
     })();
@@ -80,22 +197,101 @@ class WortiseAdProvider implements AdProvider {
     return this.initPromise;
   }
 
+  private async isRewardedAvailable(sdk: any): Promise<boolean> {
+    try {
+      return Boolean(await sdk.RNWortiseRewarded?.isAvailable);
+    } catch {
+      return false;
+    }
+  }
+
+  private async isInterstitialAvailable(sdk: any): Promise<boolean> {
+    try {
+      return Boolean(await sdk.RNWortiseInterstitial?.isAvailable);
+    } catch {
+      return false;
+    }
+  }
+
+  private async ensureRewardedLoading(sdk: any): Promise<boolean> {
+    if (await this.isRewardedAvailable(sdk)) {
+      this.rewardedLoading = false;
+      return true;
+    }
+
+    const loadAge = Date.now() - this.rewardedLoadStartedAt;
+    if (this.rewardedLoading && loadAge < WortiseAdProvider.LOAD_STALE_MS) {
+      return false;
+    }
+
+    try {
+      this.rewardedLoading = true;
+      this.rewardedLoadStartedAt = Date.now();
+      // Solo recrear la instancia cuando NO hay anuncio cargado ni en carga,
+      // porque setAdUnitId() llama destroy() en Kotlin.
+      sdk.RNWortiseRewarded?.setAdUnitId?.(WORTISE_REWARDED_ID);
+      sdk.RNWortiseRewarded?.loadAd?.();
+    } catch (err) {
+      this.rewardedLoading = false;
+      console.warn('[AdsService] Rewarded preload error:', err);
+    }
+    return false;
+  }
+
+  private async ensureInterstitialLoading(sdk: any): Promise<boolean> {
+    if (await this.isInterstitialAvailable(sdk)) {
+      this.interstitialLoading = false;
+      return true;
+    }
+
+    const loadAge = Date.now() - this.interstitialLoadStartedAt;
+    if (this.interstitialLoading && loadAge < WortiseAdProvider.LOAD_STALE_MS) {
+      return false;
+    }
+
+    try {
+      this.interstitialLoading = true;
+      this.interstitialLoadStartedAt = Date.now();
+      // Solo recrear la instancia cuando NO hay anuncio cargado ni en carga,
+      // porque setAdUnitId() llama destroy() en Kotlin.
+      sdk.RNWortiseInterstitial?.setAdUnitId?.(WORTISE_INTERSTITIAL_ID);
+      sdk.RNWortiseInterstitial?.loadAd?.();
+    } catch (err) {
+      this.interstitialLoading = false;
+      console.warn('[AdsService] Interstitial preload error:', err);
+    }
+    return false;
+  }
+
+  private waitForLoad(
+    waiters: Array<(ok: boolean) => void>,
+    timeoutMs: number
+  ): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const idx = waiters.indexOf(done);
+        if (idx >= 0) waiters.splice(idx, 1);
+        resolve(ok);
+      };
+      waiters.push(done);
+      const timer = setTimeout(() => done(false), timeoutMs);
+    });
+  }
+
   public preloadRewarded(): void {
     const sdk = this.getSdk();
     if (!sdk || !this.initialized || !WORTISE_REWARDED_ID) return;
-    try {
-      sdk.RNWortiseRewarded?.setAdUnitId?.(WORTISE_REWARDED_ID);
-      sdk.RNWortiseRewarded?.loadAd?.();
-    } catch {}
+    this.ensureRewardedLoading(sdk).catch(() => {});
   }
 
   public preloadInterstitial(): void {
     const sdk = this.getSdk();
     if (!sdk || !this.initialized || !WORTISE_INTERSTITIAL_ID) return;
-    try {
-      sdk.RNWortiseInterstitial?.setAdUnitId?.(WORTISE_INTERSTITIAL_ID);
-      sdk.RNWortiseInterstitial?.loadAd?.();
-    } catch {}
+    this.ensureInterstitialLoading(sdk).catch(() => {});
   }
 
   public async showRewardedForLife(): Promise<RewardedAdResult> {
@@ -119,37 +315,15 @@ class WortiseAdProvider implements AdProvider {
       };
     }
 
-    const rewardedApi = sdk.RNWortiseRewarded;
-    rewardedApi.setAdUnitId(WORTISE_REWARDED_ID);
-
-    let available = false;
-    try {
-      available = Boolean(await rewardedApi.isAvailable);
-    } catch {}
+    this.attachListeners(sdk);
+    let available = await this.ensureRewardedLoading(sdk);
 
     if (!available) {
-      // Intento único de carga bajo demanda con espera breve (máx. 8s)
-      available = await new Promise<boolean>((resolve) => {
-        let settled = false;
-        const finish = (ok: boolean) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          rewardedApi.removeAllListeners?.('onRewardedLoaded');
-          rewardedApi.removeAllListeners?.('onRewardedFailedToLoad');
-          resolve(ok);
-        };
-        rewardedApi.removeAllListeners?.('onRewardedLoaded');
-        rewardedApi.removeAllListeners?.('onRewardedFailedToLoad');
-        rewardedApi.addEventListener?.('onRewardedLoaded', () => finish(true));
-        rewardedApi.addEventListener?.('onRewardedFailedToLoad', () => finish(false));
-        const timer = setTimeout(() => finish(false), 8000);
-        try {
-          rewardedApi.loadAd();
-        } catch {
-          finish(false);
-        }
-      });
+      // Esperar la carga en curso o la recién disparada (máx. 8s) sin destruirla
+      available = await this.waitForLoad(this.rewardedLoadWaiters, 8000);
+      if (!available) {
+        available = await this.isRewardedAvailable(sdk);
+      }
     }
 
     if (!available) {
@@ -169,51 +343,42 @@ class WortiseAdProvider implements AdProvider {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        rewardedApi.removeAllListeners?.('onRewardedCompleted');
-        rewardedApi.removeAllListeners?.('onRewardedDismissed');
-        rewardedApi.removeAllListeners?.('onRewardedFailedToShow');
-        this.preloadRewarded();
+        this.activeRewardedHandlers = null;
+        setTimeout(() => this.preloadRewarded(), 300);
         resolve(result);
       };
 
-      rewardedApi.removeAllListeners?.('onRewardedCompleted');
-      rewardedApi.removeAllListeners?.('onRewardedDismissed');
-      rewardedApi.removeAllListeners?.('onRewardedFailedToShow');
-
-      rewardedApi.addEventListener?.(
-        'onRewardedCompleted',
-        (event: { success?: boolean }) => {
+      this.activeRewardedHandlers = {
+        onCompleted: (event) => {
           if (event?.success !== false) {
             earned = true;
           }
-        }
-      );
-
-      rewardedApi.addEventListener?.('onRewardedDismissed', () => {
-        if (earned) {
-          finish({
-            rewarded: true,
-            provider: this.name,
-            adUnitId: WORTISE_REWARDED_ID,
-          });
-        } else {
+        },
+        onDismissed: () => {
+          if (earned) {
+            finish({
+              rewarded: true,
+              provider: this.name,
+              adUnitId: WORTISE_REWARDED_ID,
+            });
+          } else {
+            finish({
+              rewarded: false,
+              provider: this.name,
+              reason: 'DISMISSED',
+              message: 'Debes ver el video completo para recibir +1 vida.',
+            });
+          }
+        },
+        onFailedToShow: () => {
           finish({
             rewarded: false,
             provider: this.name,
-            reason: 'DISMISSED',
-            message: 'Debes ver el video completo para recibir +1 vida.',
+            reason: 'ERROR',
+            message: 'No se pudo reproducir el anuncio. Intenta más tarde.',
           });
-        }
-      });
-
-      rewardedApi.addEventListener?.('onRewardedFailedToShow', () => {
-        finish({
-          rewarded: false,
-          provider: this.name,
-          reason: 'ERROR',
-          message: 'No se pudo reproducir el anuncio. Intenta más tarde.',
-        });
-      });
+        },
+      };
 
       const timer = setTimeout(() => {
         finish({
@@ -224,16 +389,25 @@ class WortiseAdProvider implements AdProvider {
         });
       }, 65000);
 
-      try {
-        rewardedApi.showAd();
-      } catch {
-        finish({
-          rewarded: false,
-          provider: this.name,
-          reason: 'ERROR',
-          message: 'Error al abrir el video recompensado.',
+      Promise.resolve(NativeModules.RNWortiseRewarded?.showAd?.())
+        .then((started: any) => {
+          if (started === false) {
+            finish({
+              rewarded: false,
+              provider: this.name,
+              reason: 'UNAVAILABLE',
+              message: 'No hay video disponible en este momento. Intenta de nuevo en unos segundos.',
+            });
+          }
+        })
+        .catch(() => {
+          finish({
+            rewarded: false,
+            provider: this.name,
+            reason: 'ERROR',
+            message: 'Error al abrir el video recompensado.',
+          });
         });
-      }
     });
   }
 
@@ -245,16 +419,20 @@ class WortiseAdProvider implements AdProvider {
       return false;
     }
 
-    const interstitialApi = sdk.RNWortiseInterstitial;
-    interstitialApi.setAdUnitId(WORTISE_INTERSTITIAL_ID);
-
-    let available = false;
-    try {
-      available = Boolean(await interstitialApi.isAvailable);
-    } catch {}
+    this.attachListeners(sdk);
+    let available = await this.ensureInterstitialLoading(sdk);
+    console.log(`[AdsService] Interstitial available before wait=${available}`);
 
     if (!available) {
-      this.preloadInterstitial();
+      // Esperar brevemente si está precargando (máx. 5s) sin destruir el anuncio
+      available = await this.waitForLoad(this.interstitialLoadWaiters, 5000);
+      if (!available) {
+        available = await this.isInterstitialAvailable(sdk);
+      }
+      console.log(`[AdsService] Interstitial available after wait=${available}`);
+    }
+
+    if (!available) {
       return false;
     }
 
@@ -264,27 +442,27 @@ class WortiseAdProvider implements AdProvider {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        interstitialApi.removeAllListeners?.('onInterstitialDismissed');
-        interstitialApi.removeAllListeners?.('onInterstitialFailedToShow');
-        this.preloadInterstitial();
+        this.activeInterstitialHandlers = null;
+        setTimeout(() => this.preloadInterstitial(), 300);
         resolve(shown);
       };
 
-      interstitialApi.removeAllListeners?.('onInterstitialDismissed');
-      interstitialApi.removeAllListeners?.('onInterstitialFailedToShow');
-      interstitialApi.addEventListener?.('onInterstitialDismissed', () =>
-        finish(true)
-      );
-      interstitialApi.addEventListener?.('onInterstitialFailedToShow', () =>
-        finish(false)
-      );
+      this.activeInterstitialHandlers = {
+        onDismissed: () => finish(true),
+        onFailedToShow: () => finish(false),
+      };
+
       const timer = setTimeout(() => finish(false), 30000);
 
-      try {
-        interstitialApi.showAd();
-      } catch {
-        finish(false);
-      }
+      Promise.resolve(NativeModules.RNWortiseInterstitial?.showAd?.())
+        .then((started: any) => {
+          if (started === false) {
+            finish(false);
+          }
+        })
+        .catch(() => {
+          finish(false);
+        });
     });
   }
 }
@@ -330,12 +508,17 @@ class AdsService {
       const raw = await AsyncStorage.getItem(LESSON_INTERSTITIAL_COUNTER_KEY);
       const nextCount = (raw ? parseInt(raw, 10) || 0 : 0) + 1;
       await AsyncStorage.setItem(LESSON_INTERSTITIAL_COUNTER_KEY, String(nextCount));
-      if (nextCount % INTERSTITIAL_EVERY_N_LESSONS !== 0) {
+      const shouldShow = nextCount % INTERSTITIAL_EVERY_N_LESSONS === 0;
+      console.log(
+        `[AdsService] Interstitial gate: lesson=${nextCount}, every=${INTERSTITIAL_EVERY_N_LESSONS}, shouldShow=${shouldShow}`
+      );
+      if (!shouldShow) {
         this.provider.preloadInterstitial();
         return false;
       }
       return await this.provider.showInterstitial();
-    } catch {
+    } catch (err) {
+      console.warn('[AdsService] maybeShowLessonInterstitial error:', err);
       return false;
     }
   }
